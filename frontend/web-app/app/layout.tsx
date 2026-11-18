@@ -19,7 +19,7 @@ const poppins = Poppins({
 });
 
 export const metadata: Metadata = {
-  title: 'ReliefHub — AI-Powered Humanitarian Crisis Management & Aid Coordination',
+  title: 'ReliefHub',
   description:
     'Real-time crisis coordination, intelligent request triaging, resource allocation, and field response operations.',
   icons: {
