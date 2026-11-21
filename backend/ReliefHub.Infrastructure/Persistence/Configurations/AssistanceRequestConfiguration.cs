@@ -16,11 +16,17 @@ public sealed class AssistanceRequestConfiguration : IEntityTypeConfiguration<As
         builder.HasIndex(x => x.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
         builder.Property(x => x.ReferenceNumber).HasMaxLength(30).IsRequired();
         builder.Property(x => x.Category).HasConversion<string>().HasMaxLength(40).IsRequired();
-        builder.Property(x => x.DeclaredUrgency).HasConversion<string>().HasMaxLength(40).IsRequired();
+        builder.Property(x => x.Priority).HasConversion<string>().HasMaxLength(40).IsRequired();
+        builder.Property(x => x.DeclaredPriority).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsRequired();
+        builder.Property(x => x.Title).HasMaxLength(200).IsRequired();
         builder.Property(x => x.Description).HasMaxLength(2000).IsRequired();
         builder.Property(x => x.Language).HasMaxLength(10).IsRequired();
         builder.Property(x => x.AddressText).HasMaxLength(500).IsRequired();
+        builder.Property(x => x.District).HasMaxLength(100);
+        builder.Property(x => x.Province).HasMaxLength(100);
+        builder.Property(x => x.SpecialNeedsJson).HasColumnType("nvarchar(max)");
+        builder.Property(x => x.AssignedTeam).HasMaxLength(120);
         builder.Property(x => x.Latitude).HasPrecision(9, 6);
         builder.Property(x => x.Longitude).HasPrecision(9, 6);
         builder.Property(x => x.PriorityScore).HasPrecision(5, 2);
@@ -33,5 +39,6 @@ public sealed class AssistanceRequestConfiguration : IEntityTypeConfiguration<As
         builder.HasOne<OperationalArea>().WithMany().HasForeignKey(x => x.OperationalAreaId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.AssignedCaseManagerId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<AssistanceRequest>().WithMany().HasForeignKey(x => x.DuplicateOfRequestId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<AssistanceRequest>().WithMany().HasForeignKey(x => x.MergedIntoRequestId).OnDelete(DeleteBehavior.Restrict);
     }
 }

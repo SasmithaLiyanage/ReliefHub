@@ -18,6 +18,7 @@ public sealed class HouseholdProfileConfiguration : IEntityTypeConfiguration<Hou
         builder.Property(x => x.Longitude).HasPrecision(9, 6);
         builder.Property(x => x.PreferredLanguage).HasMaxLength(10).IsRequired();
         builder.Property(x => x.MedicalNeeds).HasMaxLength(1000);
+        builder.Property(x => x.SpecialNeedsJson).HasColumnType("nvarchar(max)");
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
     }
 }

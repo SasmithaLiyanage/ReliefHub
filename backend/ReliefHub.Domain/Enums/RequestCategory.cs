@@ -4,9 +4,12 @@ public enum RequestCategory
 {
     Food,
     Water,
-    Medicine,
     Shelter,
-    Transportation,
-    Accessibility,
+    Medical,
+    Clothing,
+    Sanitation,
+    Education,
+    Psychosocial,
+    Transport,
     Other
 }

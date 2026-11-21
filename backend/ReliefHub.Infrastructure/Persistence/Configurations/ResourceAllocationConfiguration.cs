@@ -14,6 +14,8 @@ public sealed class ResourceAllocationConfiguration : IEntityTypeConfiguration<R
         builder.HasIndex(x => x.Status);
         builder.HasIndex(x => x.CreatedAtUtc);
         builder.Property(x => x.Quantity).HasPrecision(18, 2);
+        builder.Property(x => x.RecipientLabel).HasMaxLength(200);
+        builder.Property(x => x.Notes).HasMaxLength(1000);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(x => x.PriorityScoreAtAllocation).HasPrecision(5, 2);
         builder.ToTable(t => t.HasCheckConstraint("CK_ResourceAllocation_Quantity", "[Quantity] > 0"));
@@ -22,5 +24,6 @@ public sealed class ResourceAllocationConfiguration : IEntityTypeConfiguration<R
         builder.HasOne<ResourceAllocation>().WithMany().HasForeignKey(x => x.AlternativeOfAllocationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<AiRecommendation>().WithMany().HasForeignKey(x => x.AiRecommendationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.ApprovedByUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.AllocatedByUserId).OnDelete(DeleteBehavior.Restrict);
     }
 }

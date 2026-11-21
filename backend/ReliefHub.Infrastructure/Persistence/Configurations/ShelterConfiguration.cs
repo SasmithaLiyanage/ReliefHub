@@ -11,6 +11,7 @@ public sealed class ShelterConfiguration : IEntityTypeConfiguration<Shelter>
         builder.HasKey(x => x.Id);
         builder.HasIndex(x => x.OrganisationId);
         builder.HasIndex(x => x.OperationalAreaId);
+        builder.HasIndex(x => x.CrisisEventId);
         builder.HasIndex(x => x.Status);
         builder.HasIndex(x => x.CreatedAtUtc);
         builder.Property(x => x.Name).HasMaxLength(200).IsRequired();
@@ -19,6 +20,9 @@ public sealed class ShelterConfiguration : IEntityTypeConfiguration<Shelter>
         builder.Property(x => x.Longitude).HasPrecision(9, 6);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(x => x.ContactPhone).HasMaxLength(40);
+        builder.Property(x => x.ContactPerson).HasMaxLength(120);
+        builder.Property(x => x.District).HasMaxLength(100);
+        builder.Property(x => x.Province).HasMaxLength(100);
         builder.Property(x => x.RowVersion).IsRowVersion();
         builder.ToTable(t =>
         {
@@ -26,6 +30,7 @@ public sealed class ShelterConfiguration : IEntityTypeConfiguration<Shelter>
             t.HasCheckConstraint("CK_Shelter_CurrentOccupancy", "[CurrentOccupancy] >= 0 AND [CurrentOccupancy] <= [Capacity]");
         });
         builder.HasOne<Organisation>().WithMany().HasForeignKey(x => x.OrganisationId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<CrisisEvent>().WithMany().HasForeignKey(x => x.CrisisEventId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<OperationalArea>().WithMany().HasForeignKey(x => x.OperationalAreaId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<User>().WithMany().HasForeignKey(x => x.ManagerUserId).OnDelete(DeleteBehavior.Restrict);
     }

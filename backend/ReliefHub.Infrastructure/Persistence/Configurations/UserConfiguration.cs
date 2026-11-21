@@ -12,6 +12,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(x => x.Email).IsUnique();
         builder.Property(x => x.Email).HasMaxLength(200).IsRequired();
         builder.Property(x => x.FullName).HasMaxLength(120).IsRequired();
+        builder.Property(x => x.Phone).HasMaxLength(40);
         builder.Property(x => x.PasswordHash).HasMaxLength(500).IsRequired();
         builder.Property(x => x.Role).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.HasOne(x => x.Organisation).WithMany().HasForeignKey(x => x.OrganisationId).OnDelete(DeleteBehavior.Restrict);

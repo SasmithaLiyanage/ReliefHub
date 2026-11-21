@@ -13,6 +13,8 @@ public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notific
         builder.HasIndex(x => x.Status);
         builder.HasIndex(x => x.ScheduledAtUtc);
         builder.Property(x => x.Channel).HasConversion<string>().HasMaxLength(40).IsRequired();
+        builder.Property(x => x.Severity).HasConversion<string>().HasMaxLength(40).IsRequired();
+        builder.Property(x => x.ActionUrl).HasMaxLength(500);
         builder.Property(x => x.TemplateKey).HasMaxLength(150).IsRequired();
         builder.Property(x => x.Subject).HasMaxLength(300).IsRequired();
         builder.Property(x => x.Body).HasColumnType("nvarchar(max)").IsRequired();

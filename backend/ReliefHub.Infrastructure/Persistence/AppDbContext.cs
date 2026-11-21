@@ -18,6 +18,8 @@ public class AppDbContext : DbContext, IUnitOfWork
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<HouseholdProfile> HouseholdProfiles => Set<HouseholdProfile>();
+    public DbSet<HouseholdMember> HouseholdMembers => Set<HouseholdMember>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<AssistanceRequest> AssistanceRequests => Set<AssistanceRequest>();
     public DbSet<RequestEvidence> RequestEvidences => Set<RequestEvidence>();
     public DbSet<RequestHistory> RequestHistories => Set<RequestHistory>();
@@ -33,7 +35,7 @@ public class AppDbContext : DbContext, IUnitOfWork
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<ResourceAllocation> ResourceAllocations => Set<ResourceAllocation>();
     public DbSet<DispatchRecord> DispatchRecords => Set<DispatchRecord>();
-    public DbSet<PartnerResourceRequest> PartnerResourceRequests => Set<PartnerResourceRequest>();
+    public DbSet<PartnerRequest> PartnerRequests => Set<PartnerRequest>();
     public DbSet<Volunteer> Volunteers => Set<Volunteer>();
     public DbSet<Skill> Skills => Set<Skill>();
     public DbSet<VolunteerSkill> VolunteerSkills => Set<VolunteerSkill>();
@@ -43,9 +45,12 @@ public class AppDbContext : DbContext, IUnitOfWork
     public DbSet<Donor> Donors => Set<Donor>();
     public DbSet<Campaign> Campaigns => Set<Campaign>();
     public DbSet<Donation> Donations => Set<Donation>();
+    public DbSet<DonationItem> DonationItems => Set<DonationItem>();
     public DbSet<DonationAllocation> DonationAllocations => Set<DonationAllocation>();
     public DbSet<Expenditure> Expenditures => Set<Expenditure>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<CommunicationBatch> CommunicationBatches => Set<CommunicationBatch>();
+    public DbSet<CommunicationTemplate> CommunicationTemplates => Set<CommunicationTemplate>();
     public DbSet<EmergencyAnnouncement> EmergencyAnnouncements => Set<EmergencyAnnouncement>();
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<ServiceArea> ServiceAreas => Set<ServiceArea>();
