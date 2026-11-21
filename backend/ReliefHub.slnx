@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="ReliefHub.Api/ReliefHub.Api.csproj" />
+  <Project Path="ReliefHub.Application/ReliefHub.Application.csproj" />
+  <Project Path="ReliefHub.Domain/ReliefHub.Domain.csproj" />
+  <Project Path="ReliefHub.Infrastructure/ReliefHub.Infrastructure.csproj" />
+  <Project Path="ReliefHub.Tests/ReliefHub.Tests.csproj" />
+</Solution>
