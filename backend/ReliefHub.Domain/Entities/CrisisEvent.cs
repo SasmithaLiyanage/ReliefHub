@@ -11,6 +11,11 @@ public class CrisisEvent
     public Severity Severity { get; set; }
     public CrisisStatus Status { get; set; } = CrisisStatus.Planned;
     public string? Description { get; set; }
+    public int AffectedPopulation { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    public string? District { get; set; }
+    public string? Province { get; set; }
     public DateTime StartedAtUtc { get; set; }
     public DateTime? ClosedAtUtc { get; set; }
     public Guid CreatedByUserId { get; set; }

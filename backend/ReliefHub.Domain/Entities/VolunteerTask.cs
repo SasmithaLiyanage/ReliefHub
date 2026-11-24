@@ -17,7 +17,7 @@ public class VolunteerTask
     public decimal? Longitude { get; set; }
     public DateTime StartsAtUtc { get; set; }
     public DateTime EndsAtUtc { get; set; }
-    public VolunteerTaskStatus Status { get; set; } = VolunteerTaskStatus.Open;
+    public VolunteerTaskStatus Status { get; set; } = VolunteerTaskStatus.Assigned;
     public Guid CreatedByUserId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }

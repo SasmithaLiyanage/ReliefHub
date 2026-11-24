@@ -5,12 +5,12 @@ public enum RequestStatus
     Submitted,
     UnderReview,
     Verified,
-    Prioritised,
-    Assigned,
-    InProgress,
-    Fulfilled,
+    Approved,
+    Allocated,
+    Dispatched,
+    Delivered,
     Closed,
     Rejected,
-    Merged,
-    Escalated
+    Escalated,
+    Merged
 }

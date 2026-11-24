@@ -10,7 +10,7 @@ public class ShelterAllocation
     public Guid HouseholdProfileId { get; set; }
     public Guid? RequestId { get; set; }
     public int PeopleCount { get; set; }
-    public AllocationStatus Status { get; set; } = AllocationStatus.Reserved;
+    public ShelterAllocationStatus Status { get; set; } = ShelterAllocationStatus.Reserved;
     public Guid? AiRecommendationId { get; set; }
     public Guid AllocatedByUserId { get; set; }
     public DateTime AllocatedAtUtc { get; set; } = DateTime.UtcNow;

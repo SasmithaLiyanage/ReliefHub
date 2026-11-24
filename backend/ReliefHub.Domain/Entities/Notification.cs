@@ -7,6 +7,9 @@ public class Notification
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid RecipientUserId { get; set; }
+    public NotificationType Severity { get; set; } = NotificationType.Info;
+    public string? ActionUrl { get; set; }
+    public DateTime? ReadAtUtc { get; set; }
     public NotificationChannel Channel { get; set; }
     public string TemplateKey { get; set; } = "";
     public string Subject { get; set; } = "";
