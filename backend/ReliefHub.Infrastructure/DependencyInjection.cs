@@ -21,6 +21,24 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.Configure<JwtOptions>(config.GetSection("Jwt"));
         services.AddSingleton<ITokenService, TokenService>();
+
+        // Module B (Requests, AI Decision Support & HITL)
+        services.AddScoped<IAssistanceRequestRepository, AssistanceRequestRepository>();
+        services.AddScoped<IRequestEvidenceRepository, RequestEvidenceRepository>();
+        services.AddScoped<IRequestHistoryRepository, RequestHistoryRepository>();
+        services.AddScoped<IDuplicateCandidateRepository, DuplicateCandidateRepository>();
+        services.AddScoped<IAiRecommendationRepository, AiRecommendationRepository>();
+        services.AddScoped<IHumanDecisionRepository, HumanDecisionRepository>();
+        services.AddScoped<IAssistanceFeedbackRepository, AssistanceFeedbackRepository>();
+        services.AddScoped<IAuditEventRepository, AuditEventRepository>();
+        services.AddScoped<IOutbox, OutboxService>();
+        services.AddSingleton<IFileStorageService, FileStorageService>();
+        services.AddSingleton(sp => new HttpClient());
+        services.AddScoped<LlmAiProvider>();
+        services.AddSingleton<RuleBasedAiProvider>();
+        services.AddScoped<IAiProvider, CompositeAiProvider>();
+        services.AddHostedService<OutboxBackgroundWorker>();
+
         return services;
     }
 }
