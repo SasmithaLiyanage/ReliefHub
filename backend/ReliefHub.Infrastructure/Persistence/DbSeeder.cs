@@ -570,6 +570,72 @@ public static class DbSeeder
                 });
             await db.SaveChangesAsync();
         }
+
+        if (!await db.AiRecommendations.AnyAsync() && requests.Count > 0)
+        {
+            var aiRecs = new List<AiRecommendation>();
+            for (var i = 0; i < 20; i++)
+            {
+                var req = requests[i % requests.Count];
+                var prio = (i % 4) switch { 0 => "critical", 1 => "high", 2 => "medium", _ => "low" };
+                var recStatus = (i % 5) switch { 0 => RecommendationStatus.Approved, 1 => RecommendationStatus.Modified, 2 => RecommendationStatus.Pending, 3 => RecommendationStatus.Rejected, _ => RecommendationStatus.Deferred };
+                aiRecs.Add(new AiRecommendation
+                {
+                    Type = AiRecommendationType.Priority,
+                    TargetEntityType = "AssistanceRequest",
+                    TargetEntityId = req.Id,
+                    RequestId = req.Id,
+                    ModelName = i % 3 == 0 ? "HeuristicPriorityEngine" : "ReliefNet-Triage",
+                    ModelVersion = i % 3 == 0 ? "v1.0-rules" : "v4.1",
+                    InputSummary = $"People: {req.PeopleAffected}, Category: {req.Category}, Urgency: {req.DeclaredPriority}",
+                    OutputJson = $"{{\"score\":{60 + (i * 2) % 35},\"priority\":\"{prio}\"}}",
+                    SuggestedValue = prio,
+                    ConfidenceScore = 0.82m + (i % 15) * 0.01m,
+                    Rationale = $"Automated triage recommendation based on vulnerability indicators and proximity in {req.AddressText}.",
+                    IsFallbackRule = i % 3 == 0,
+                    Status = recStatus,
+                    CreatedAtUtc = req.CreatedAtUtc.AddMinutes(5)
+                });
+            }
+            db.AiRecommendations.AddRange(aiRecs);
+            await db.SaveChangesAsync();
+
+            var decisions = new List<HumanDecision>();
+            foreach (var rec in aiRecs.Where(x => x.Status != RecommendationStatus.Pending))
+            {
+                decisions.Add(new HumanDecision
+                {
+                    AiRecommendationId = rec.Id,
+                    Decision = rec.Status switch
+                    {
+                        RecommendationStatus.Approved => DecisionType.Approve,
+                        RecommendationStatus.Modified => DecisionType.Modify,
+                        RecommendationStatus.Rejected => DecisionType.Reject,
+                        _ => DecisionType.Defer
+                    },
+                    DecidedByUserId = rec.Status == RecommendationStatus.Approved ? caseManager.Id : coordinator.Id,
+                    DecidedByRole = rec.Status == RecommendationStatus.Approved ? "CaseManager" : "EmergencyCoordinator",
+                    FinalValue = rec.Status == RecommendationStatus.Modified ? "high" : rec.SuggestedValue,
+                    Reason = "Verified against district demographic vulnerability report.",
+                    DecidedAtUtc = rec.CreatedAtUtc.AddHours(2)
+                });
+            }
+            db.HumanDecisions.AddRange(decisions);
+
+            // Duplicate Candidates
+            if (!await db.DuplicateCandidates.AnyAsync() && requests.Count >= 10)
+            {
+                var candidates = new List<DuplicateCandidate>
+                {
+                    new DuplicateCandidate { RequestId = requests[0].Id, CandidateRequestId = requests[3].Id, SimilarityScore = 0.8450m, Status = DuplicateStatus.Pending },
+                    new DuplicateCandidate { RequestId = requests[1].Id, CandidateRequestId = requests[4].Id, SimilarityScore = 0.9120m, Status = DuplicateStatus.ConfirmedDuplicate, ReviewedByUserId = caseManager.Id, ReviewedAtUtc = now.AddDays(-1) },
+                    new DuplicateCandidate { RequestId = requests[2].Id, CandidateRequestId = requests[5].Id, SimilarityScore = 0.7600m, Status = DuplicateStatus.Dismissed, ReviewedByUserId = coordinator.Id, ReviewedAtUtc = now.AddDays(-2) },
+                    new DuplicateCandidate { RequestId = requests[6].Id, CandidateRequestId = requests[8].Id, SimilarityScore = 0.8800m, Status = DuplicateStatus.Pending }
+                };
+                db.DuplicateCandidates.AddRange(candidates);
+            }
+            await db.SaveChangesAsync();
+        }
     }
 
     private static RequestStatus[] StatusPath(RequestStatus status) => status switch
