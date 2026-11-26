@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { User, UserRole } from '@/types';
 import { ROLE_CONFIGS, hasPermission, hasNavAccess } from './roles';
+import { endSession, loginWithPassword, readStoredUser } from './session';
 
 // Demo users for each role
 export const DEMO_USERS: Record<UserRole, User> = {
@@ -99,7 +100,10 @@ export const DEMO_USERS: Record<UserRole, User> = {
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
+  /** Demo sign-in: switches to a sample user for the given role (no backend call). */
   login: (role: UserRole) => void;
+  /** Real sign-in against `POST /api/auth/login`. Throws `AuthError` on failure. */
+  signIn: (email: string, password: string, options?: { remember?: boolean }) => Promise<User>;
   logout: () => void;
   switchRole: (role: UserRole) => void;
   can: (permission: string) => boolean;
@@ -111,12 +115,28 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(DEMO_USERS.emergency_coordinator);
 
+  // Restore a real session saved by `signIn` (browser storage is only readable after hydration).
+  useEffect(() => {
+    const stored = readStoredUser();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
+    if (stored) setUser(stored);
+  }, []);
+
   const login = useCallback((role: UserRole) => {
+    // Entering a demo workspace ends any real session so it isn't restored on reload.
+    if (readStoredUser()) void endSession();
     setUser(DEMO_USERS[role]);
+  }, []);
+
+  const signIn = useCallback(async (email: string, password: string, options?: { remember?: boolean }) => {
+    const signedIn = await loginWithPassword(email, password, options?.remember ?? false);
+    setUser(signedIn);
+    return signedIn;
   }, []);
 
   const logout = useCallback(() => {
     setUser(null);
+    void endSession();
   }, []);
 
   const switchRole = useCallback((role: UserRole) => {
@@ -144,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       isAuthenticated: !!user,
       login,
+      signIn,
       logout,
       switchRole,
       can,
