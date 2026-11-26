@@ -157,16 +157,24 @@ Legend: response types are the TS interfaces in `types/index.ts`.
 
 ### Module C: Resources and logistics
 
+> See [`module-c-logistics-api.md`](./module-c-logistics-api.md) for complete payload examples, scoring weights, concurrency tokens, dispatch/recovery lifecycle, HITL rules, and Postman/Swagger testing guide.
+
 | Method + Path | Policy | Request | Response |
 |---|---|---|---|
-| GET `/api/resources` | staff with `view_resources` | `?crisisEventId&type&lowStock` | `Resource[]` (flattened: inventory + type + depot; `availableQuantity` computed) |
-| POST/PUT `/api/resources` | ManageLogistics | `{name,type,depotId,totalQuantity,reorderLevel,unit}` | `Resource` (RowVersion concurrency, 409 on conflict) |
-| GET `/api/depots` | staff | `?crisisEventId` | `ResourceDepot[]` |
-| GET `/api/allocations` | staff | `?requestId&status` | `ResourceAllocation[]` |
-| POST `/api/allocations` | ManageLogistics | `{resourceId, quantity, requestId?, recipient?, notes?}` | 201 `ResourceAllocation` (reserves stock transactionally; 409/422 if insufficient, triggers shortage handling) |
-| POST `/api/allocations/propose` | ManageLogistics | `{requestId}` | ranked `ResourceMatch[]` + creates `AiRecommendation` (resource match) |
-| PUT `/api/allocations/{id}/status` | ManageLogistics | `{status: "dispatched"\|"delivered", notes?}` | `ResourceAllocation` |
-| GET `/api/logistics/summary` | ManageLogistics | | totals, shortages, utilisation |
+| GET `/api/resources` | StaffUser | `?crisisEventId&type&category&lowStock&warehouseId&search&sortBy&sortDescending&page&pageSize` | `Resource[]` + `X-Total-Count` (flattened: inventory + type + depot; `availableQuantity` computed) |
+| POST `/api/resources` | ManageLogistics | `{resourceTypeId,warehouseId,crisisEventId?,quantityTotal,reorderLevel,district?,province?}` | 201 `InventoryItemDto` (creates inventory record for normalized `ResourceType`) |
+| PUT `/api/resources/{id}` | ManageLogistics | `{quantityTotal,reorderLevel,rowVersion}` | `InventoryItemDto` (RowVersion concurrency, 409 on conflict) |
+| POST `/api/resources/{id}/adjust` | ManageLogistics | `{quantityDelta,reason?,rowVersion}` | `InventoryItemDto` (RowVersion concurrency, 409 on conflict) |
+| GET `/api/depots` | StaffUser | `?crisisEventId&page&pageSize` | `ResourceDepot[]` + `X-Total-Count` |
+| GET `/api/resource-types`, `/api/warehouses`, `/api/inventory` | StaffUser / ManageLogistics | Filter/Sort/Page params | `PagedResult<T>` + `X-Total-Count` (CRUD + stock adjustments + low-stock/available queries) |
+| GET `/api/allocations` | StaffUser | `?requestId&resourceId&warehouseId&status&search&page&pageSize` | `ResourceAllocation[]` + `X-Total-Count` |
+| POST `/api/allocations` | ManageLogistics | `{resourceId,quantity,requestId,unit?,recipient?,notes?}` | 201 `ResourceAllocationDto` (reserves stock atomically; critical requests require EmergencyCoordinator; 409 if pending HITL exists) |
+| POST `/api/allocations/propose` | ManageLogistics | `{requestId,resourceTypeId,requestedQuantity,unit?,maxCandidates?,weights?}` | `AllocationProposalResultDto` + creates Pending `AiRecommendation` (`ResourceMatch`, no reservation yet) |
+| POST `/api/allocations/recommendations/{id}/decision` | ManageLogistics (Critical: EmergencyCoordinator) | `{decision,selectedSegments?,allowPartial?,notes?,recipientLabel?,reason?}` | `AllocationApprovalResultDto` (HITL decision; reserves inventory atomically on Approve/Modify) |
+| POST `/api/allocations/resolve-shortages` | ManageLogistics | `?commitAllocations=false`; `{resourceTypeId,unit?,competingRequests[]}` | `BatchShortageResolveResultDto` (priority queue + shared stock ledger) |
+| PUT `/api/allocations/{id}/status` | ManageLogistics | `{status:"allocated",notes?}` | `ResourceAllocationDto` (`Dispatched`/`Delivered` must advance via `/api/dispatches` — 409 if bypassed) |
+| GET/POST `/api/dispatches`, PUT `/api/dispatches/{id}/status` | StaffUser / ManageLogistics | `{resourceAllocationId,vehicleDescription,driverName,driverPhone,...}` / `{status,notes?}` | `PagedResult<DispatchRecordDto>` / `DispatchRecordDto` (`Scheduled -> InTransit -> Delivered|Failed`) |
+| GET `/api/logistics/summary` | ManageLogistics | `?crisisEventId` | `LogisticsSummaryDto` (unpaginated, unit-safe totals, active shortages, utilisation) |
 
 ### Module D: Shelters, Volunteers, Maps
 
@@ -200,9 +208,10 @@ Legend: response types are the TS interfaces in `types/index.ts`.
 | GET `/api/communications` | emergency_coordinator, system_admin | `?crisisEventId` | `Communication[]` |
 | GET `/api/communications/templates` | same | | `CommunicationTemplate[]` |
 | POST `/api/communications/broadcast` | SendBroadcast | header `Idempotency-Key`; `{subject, body, severity, channels[], language, crisisEventId?, operationalAreaId?, templateId?}` | `Communication[]` (one per channel; delivery async via outbox; same event never sends twice) |
-| GET `/api/partner-requests` | emergency_coordinator, partner_officer, system_admin | | `PartnerRequest[]` |
-| POST `/api/partner-requests` | ManagePartners | `{toOrganisationId, type, description}` | 201 `PartnerRequest` |
-| PUT `/api/partner-requests/{id}/respond` | ManagePartners | `{status: "accepted"\|"declined"}` | `PartnerRequest` |
+| GET `/api/partner-requests` | PartnerOfficer (own org), EmergencyCoordinator | `?crisisEventId&status&type&search&page&pageSize` | `PartnerRequest[]` + `X-Total-Count` |
+| POST `/api/partner-requests` | PartnerOfficer (own org), EmergencyCoordinator | `{toOrganisationId,fromOrganisationId?,type,description,resourceTypeId?,quantity?,unit?,crisisEventId}` | 201 `PartnerRequestDto` |
+| POST `/api/partner-requests/shortage` | PartnerOfficer (own org), EmergencyCoordinator | `{assistanceRequestId,resourceTypeId,shortageQuantity,toOrganisationId,...}` | 201 `PartnerRequestDto` |
+| PUT `/api/partner-requests/{id}/respond` | PartnerOfficer (target org), EmergencyCoordinator | `{status: "accepted"\|"declined", responseNotes?}` | `PartnerRequestDto` |
 | GET `/api/analytics/kpis` | ViewAnalytics | `?crisisEventId` | `KpiData` |
 | GET `/api/analytics/forecast` | ViewAnalytics | `?category` | `DemandForecast[]` (14 days) |
 | GET `/api/analytics/overview` | ViewAnalytics | `?range=7d` | requests by category/status/day, response latency, stock consumption velocity (for the analytics charts) |
