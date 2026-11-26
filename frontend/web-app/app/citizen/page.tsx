@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getShelters, getAssistanceRequests, createAssistanceRequest } from '@/lib/api';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { getShelters, getAssistanceRequests, createAssistanceRequest, trackAssistanceRequest } from '@/lib/api';
 import { AppShell } from '@/components/layout/app-shell';
+import { QueryState } from '@/components/shared/query-state';
 import {
   Flame, Utensils, Droplets, Home, Stethoscope, Shirt,
   Phone, MapPin, Users, CheckCircle2, Clock, Upload, AlertTriangle,
-  ArrowRight, ArrowLeft, Sparkles, Search, Compass, Shield
+  ArrowRight, ArrowLeft, Sparkles, Search, Compass, Shield, Loader2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,8 +16,18 @@ import { Textarea } from '@/components/ui/textarea';
 import { PriorityBadge, StatusBadge, CategoryIcon } from '@/components/shared/badges';
 import { RequestCategory, Priority, Shelter, AssistanceRequest } from '@/types';
 import { toast } from 'sonner';
+import { z } from 'zod';
+
+const citizenRequestSchema = z.object({
+  citizenName: z.string().trim().min(2, 'Name must be at least 2 characters'),
+  phone: z.string().trim().min(9, 'Please enter a valid phone number (at least 9 digits)'),
+  description: z.string().trim().min(5, 'Please describe your situation in detail'),
+  householdSize: z.number().min(1, 'Household size must be at least 1'),
+  address: z.string().trim().min(3, 'Please enter your street address or landmark'),
+});
 
 export default function CitizenPortalPage() {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'request' | 'track' | 'shelters'>('request');
 
   // Wizard state
@@ -33,8 +44,10 @@ export default function CitizenPortalPage() {
 
   // Tracking query state
   const [trackQuery, setTrackQuery] = useState('');
+  const [isTrackingSearching, setIsTrackingSearching] = useState(false);
+  const [fetchedTrackedRequest, setFetchedTrackedRequest] = useState<AssistanceRequest | null>(null);
 
-  const { data: shelters = [] } = useQuery({
+  const { data: shelters = [], isLoading: sheltersLoading, error: sheltersError, refetch: refetchShelters } = useQuery({
     queryKey: ['shelters'],
     queryFn: () => getShelters(),
   });
@@ -42,6 +55,23 @@ export default function CitizenPortalPage() {
   const { data: existingRequests = [] } = useQuery({
     queryKey: ['assistanceRequests'],
     queryFn: () => getAssistanceRequests(),
+  });
+
+  const createRequestMutation = useMutation({
+    mutationFn: (data: Parameters<typeof createAssistanceRequest>[0]) =>
+      createAssistanceRequest(data),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['assistanceRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['requests'] });
+      const refId = data.id || (data as unknown as { referenceNumber?: string }).referenceNumber || 'REQ-SUBMITTED';
+      setSubmittedRequestId(refId);
+      setStep(4);
+      toast.success('Emergency Assistance Request Submitted Successfully!');
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : 'Failed to submit emergency request';
+      toast.error(msg);
+    },
   });
 
   const categories: { id: RequestCategory; label: string; icon: typeof Utensils; desc: string }[] = [
@@ -60,18 +90,63 @@ export default function CitizenPortalPage() {
   };
 
   const handleSubmitRequest = async () => {
-    if (!citizenName || !phone || !description) {
-      toast.error('Please fill in required fields (Name, Phone, Description)');
+    const validation = citizenRequestSchema.safeParse({
+      citizenName,
+      phone,
+      description,
+      householdSize,
+      address,
+    });
+
+    if (!validation.success) {
+      const firstError = validation.error.issues[0]?.message || 'Please check the form fields';
+      toast.error(firstError);
       return;
     }
 
-    const newId = `REQ-${Math.floor(1000 + Math.random() * 9000)}`;
-    setSubmittedRequestId(newId);
-    setStep(4); // Success step
-    toast.success('Emergency Assistance Request Submitted Successfully!');
+    createRequestMutation.mutate({
+      category,
+      priority: 'high',
+      title: `${category.toUpperCase()} Assistance - ${citizenName}`,
+      description,
+      location: {
+        lat: 6.9271,
+        lng: 79.8612,
+        address,
+        district,
+      },
+      householdSize,
+      specialNeeds,
+    });
   };
 
-  const trackedRequest = existingRequests.find(
+  const handleSearchTrack = async () => {
+    if (!trackQuery.trim()) {
+      toast.error('Please enter a Request ID or Reference Number');
+      return;
+    }
+    const query = trackQuery.trim();
+    const local = existingRequests.find(
+      (r) => r.id.toLowerCase() === query.toLowerCase() || (r as unknown as { referenceNumber?: string }).referenceNumber?.toLowerCase() === query.toLowerCase()
+    );
+    if (local) {
+      setFetchedTrackedRequest(local);
+      return;
+    }
+
+    setIsTrackingSearching(true);
+    try {
+      const res = await trackAssistanceRequest(query);
+      setFetchedTrackedRequest(res);
+    } catch {
+      toast.error(`No assistance request found matching "${query}"`);
+      setFetchedTrackedRequest(null);
+    } finally {
+      setIsTrackingSearching(false);
+    }
+  };
+
+  const trackedRequest = fetchedTrackedRequest || existingRequests.find(
     (r) => r.id.toLowerCase() === trackQuery.trim().toLowerCase()
   );
 
@@ -287,7 +362,7 @@ export default function CitizenPortalPage() {
                   </Button>
                   <Button
                     onClick={() => {
-                      if (!description) {
+                      if (!description.trim()) {
                         toast.error('Please describe your situation');
                         return;
                       }
@@ -335,7 +410,7 @@ export default function CitizenPortalPage() {
                       onChange={(e) => setDistrict(e.target.value)}
                       className="mt-1 h-9 w-full rounded-md border border-border bg-[var(--surface)] px-3 text-xs"
                     >
-                      {['Colombo', 'Gampaha', 'Kalutara', 'Ratnapura', 'Kegalle', 'Batticaloa', 'Ampara'].map(
+                      {['Colombo', 'Gampaha', 'Kalutara', 'Ratnapura', 'Kegalle', 'Badulla', 'Batticaloa', 'Ampara'].map(
                         (d) => (
                           <option key={d} value={d}>
                             {d}
@@ -346,7 +421,7 @@ export default function CitizenPortalPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-foreground">Street Address / Landmark</label>
+                    <label className="text-xs font-semibold text-foreground">Street Address / Landmark *</label>
                     <Input
                       placeholder="e.g. 45/2 Temple Road, Kelaniya (Near Bridge)"
                       value={address}
@@ -364,7 +439,7 @@ export default function CitizenPortalPage() {
                       Automated AI Triage Prioritization
                     </p>
                     <p className="text-muted-foreground leading-relaxed">
-                      Your request will be evaluated by ReliefHub AI in under 3 seconds to determine urgency score and match the closest stockpile depot or rescue squad.
+                      Your request will be evaluated by ReliefHub AI in real-time to determine urgency score and match the closest stockpile depot or rescue squad.
                     </p>
                   </div>
                 </div>
@@ -375,10 +450,20 @@ export default function CitizenPortalPage() {
                   </Button>
                   <Button
                     onClick={handleSubmitRequest}
+                    disabled={createRequestMutation.isPending}
                     className="brand-gradient text-white font-semibold"
                   >
-                    <CheckCircle2 className="size-4 mr-1.5" />
-                    Submit Emergency Request
+                    {createRequestMutation.isPending ? (
+                      <>
+                        <Loader2 className="size-4 mr-1.5 animate-spin" />
+                        Submitting…
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="size-4 mr-1.5" />
+                        Submit Emergency Request
+                      </>
+                    )}
                   </Button>
                 </div>
               </div>
@@ -442,18 +527,22 @@ export default function CitizenPortalPage() {
 
               <div className="flex gap-2">
                 <Input
-                  placeholder="Enter Request ID..."
+                  placeholder="Enter Request ID or Reference Number..."
                   value={trackQuery}
                   onChange={(e) => setTrackQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSearchTrack()}
                   className="bg-[var(--surface)] text-xs h-10"
                 />
                 <Button
-                  onClick={() => {
-                    if (!trackQuery) toast.error('Please enter a Request ID');
-                  }}
+                  onClick={handleSearchTrack}
+                  disabled={isTrackingSearching}
                   className="brand-gradient text-white font-semibold h-10"
                 >
-                  <Search className="size-4 mr-1.5" />
+                  {isTrackingSearching ? (
+                    <Loader2 className="size-4 mr-1.5 animate-spin" />
+                  ) : (
+                    <Search className="size-4 mr-1.5" />
+                  )}
                   Search
                 </Button>
               </div>
@@ -519,87 +608,96 @@ export default function CitizenPortalPage() {
         {/* ── TAB 3: Find Shelters ── */}
         {activeTab === 'shelters' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-muted-foreground">
-                Showing {shelters.length} active emergency relief centers & safe evacuation halls
-              </p>
-            </div>
+            <QueryState
+              isLoading={sheltersLoading}
+              error={sheltersError}
+              onRetry={() => refetchShelters()}
+              isEmpty={shelters.length === 0}
+              emptyTitle="No shelters available"
+              emptyMessage="There are currently no active emergency relief shelters registered in this district."
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-muted-foreground">
+                  Showing {shelters.length} active emergency relief centers & safe evacuation halls
+                </p>
+              </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {shelters.map((s) => {
-                const occupancyRate = Math.round((s.currentOccupancy / s.totalCapacity) * 100);
-                const isFull = occupancyRate >= 95;
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {shelters.map((s) => {
+                  const occupancyRate = Math.round((s.currentOccupancy / s.totalCapacity) * 100);
+                  const isFull = occupancyRate >= 95;
 
-                return (
-                  <div
-                    key={s.id}
-                    className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-3 flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-bold text-foreground text-sm font-heading">
-                          {s.name}
-                        </h4>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            isFull
-                              ? 'bg-red-500/10 text-red-600'
-                              : 'bg-emerald-500/10 text-emerald-600'
-                          }`}
-                        >
-                          {isFull ? 'Full' : 'Space Available'}
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-                        <MapPin className="size-3.5 text-slate-400" />
-                        <span>{s.location.address} ({s.location.district})</span>
-                      </p>
-
-                      {/* Capacity Meter */}
-                      <div className="mt-3 space-y-1">
-                        <div className="flex justify-between text-[11px]">
-                          <span className="text-muted-foreground">Occupancy</span>
-                          <span className="font-mono font-semibold text-foreground">
-                            {s.currentOccupancy} / {s.totalCapacity} ({occupancyRate}%)
-                          </span>
-                        </div>
-                        <div className="h-2 w-full rounded-full bg-[var(--surface)] overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              occupancyRate > 85 ? 'bg-red-500' : 'bg-primary'
-                            }`}
-                            style={{ width: `${occupancyRate}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Facilities list */}
-                      <div className="mt-3 flex flex-wrap gap-1">
-                        {s.facilities.map((fac, idx) => (
+                  return (
+                    <div
+                      key={s.id}
+                      className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-3 flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="font-bold text-foreground text-sm font-heading">
+                            {s.name}
+                          </h4>
                           <span
-                            key={idx}
-                            className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[10px] text-muted-foreground border border-border/80"
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isFull
+                                ? 'bg-red-500/10 text-red-600'
+                                : 'bg-emerald-500/10 text-emerald-600'
+                            }`}
                           >
-                            {fac}
+                            {isFull ? 'Full' : 'Space Available'}
                           </span>
-                        ))}
+                        </div>
+
+                        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
+                          <MapPin className="size-3.5 text-slate-400" />
+                          <span>{s.location.address} ({s.location.district})</span>
+                        </p>
+
+                        {/* Capacity Meter */}
+                        <div className="mt-3 space-y-1">
+                          <div className="flex justify-between text-[11px]">
+                            <span className="text-muted-foreground">Occupancy</span>
+                            <span className="font-mono font-semibold text-foreground">
+                              {s.currentOccupancy} / {s.totalCapacity} ({occupancyRate}%)
+                            </span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-[var(--surface)] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                occupancyRate > 85 ? 'bg-red-500' : 'bg-primary'
+                              }`}
+                              style={{ width: `${occupancyRate}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Facilities list */}
+                        <div className="mt-3 flex flex-wrap gap-1">
+                          {s.facilities.map((fac, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[10px] text-muted-foreground border border-border/80"
+                            >
+                              {fac}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-border flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">{s.contactPerson}</span>
+                        <a
+                          href={`tel:${s.contactPhone}`}
+                          className="font-bold text-[var(--brand-orange)] hover:underline"
+                        >
+                          {s.contactPhone}
+                        </a>
                       </div>
                     </div>
-
-                    <div className="pt-3 border-t border-border flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">{s.contactPerson}</span>
-                      <a
-                        href={`tel:${s.contactPhone}`}
-                        className="font-bold text-[var(--brand-orange)] hover:underline"
-                      >
-                        {s.contactPhone}
-                      </a>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </QueryState>
           </div>
         )}
       </div>

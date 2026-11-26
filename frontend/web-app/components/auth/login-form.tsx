@@ -21,11 +21,15 @@ import {
   Satellite,
   ShieldCheck,
   User as UserIcon,
+  Home,
+  Coins,
+  Building2,
   type LucideIcon,
 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { AuthError, useAuth } from '@/lib/auth';
+import { DEMO_CREDENTIALS, ROLE_HOME_ROUTE } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 import type { UserRole } from '@/types';
 import { EASE_OUT } from '@/components/landing/config';
@@ -46,11 +50,9 @@ function validate(values: Fields): FieldErrors {
   return errors;
 }
 
-/** Same landing routes the previous login page used for each role. */
+/** Home route for each role after login */
 function homeFor(role: UserRole) {
-  if (role === 'citizen') return '/citizen';
-  if (role === 'donor_officer') return '/donors';
-  return '/dashboard';
+  return ROLE_HOME_ROUTE[role] || '/dashboard';
 }
 
 /** Honour `?redirect=/path` from protected pages – same-origin paths only. */
@@ -123,14 +125,17 @@ function Field({
 const inputClass =
   'h-12 rounded-xl border-[var(--border-brand)] bg-[var(--surface)] pl-11 text-[15px] text-[var(--navy)] shadow-none transition-[background-color,border-color,box-shadow] duration-300 placeholder:text-[var(--muted-text)]/70 hover:border-[var(--navy)]/25 focus-visible:border-[var(--brand-orange)] focus-visible:bg-white focus-visible:ring-4 focus-visible:ring-[var(--brand-orange)]/12 disabled:opacity-60 md:text-[15px]';
 
-/* ─── Demo workspaces (kept from the previous login page) ───────────────── */
+/* ─── Seeded Demo Roles ─────────────────────────────────────────────────── */
 
 const DEMO_ROLES: { role: UserRole; title: string; icon: LucideIcon }[] = [
   { role: 'emergency_coordinator', title: 'Emergency Coordinator', icon: Satellite },
   { role: 'citizen', title: 'Citizen', icon: UserIcon },
   { role: 'case_manager', title: 'Case Manager', icon: ClipboardCheck },
   { role: 'resource_manager', title: 'Logistics Manager', icon: Package },
+  { role: 'shelter_admin', title: 'Shelter Administrator', icon: Home },
   { role: 'volunteer_coordinator', title: 'Volunteer Coordinator', icon: HeartHandshake },
+  { role: 'donor_officer', title: 'Donor Officer', icon: Coins },
+  { role: 'partner_officer', title: 'Partner Officer', icon: Building2 },
   { role: 'system_admin', title: 'System Admin', icon: ShieldCheck },
 ];
 
@@ -143,7 +148,7 @@ const container: Variants = {
 
 export function LoginForm() {
   const router = useRouter();
-  const { signIn, login } = useAuth();
+  const { signIn } = useAuth();
   const reduce = useReducedMotion();
   const shake = useAnimationControls();
   const uid = useId();
@@ -182,7 +187,6 @@ export function LoginForm() {
     const next = { ...values, [key]: e.target.value };
     setValues(next);
     if (formError) setFormError(null);
-    // Re-validate live only after the field has been visited.
     if (touched[key]) setErrors((prev) => ({ ...prev, [key]: validate(next)[key] }));
   };
 
@@ -195,23 +199,11 @@ export function LoginForm() {
     if (!reduce) shake.start({ x: [0, -8, 8, -5, 5, 0], transition: { duration: 0.45 } });
   };
 
-  const onSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-
-    const found = validate(values);
-    setErrors(found);
-    setTouched({ email: true, password: true });
-    if (found.email || found.password) {
-      (found.email ? emailRef : passwordRef).current?.focus();
-      fail();
-      return;
-    }
-
+  const executeSignIn = async (email: string, pass: string) => {
     setFormError(null);
     setStatus('submitting');
     try {
-      const user = await signIn(values.email, values.password, { remember });
+      const user = await signIn(email, pass, { remember });
       setStatus('success');
       toast.success(`Welcome back, ${user.name.split(' ')[0]}!`);
       const dest = redirectTarget() ?? homeFor(user.role);
@@ -228,15 +220,37 @@ export function LoginForm() {
           pendingFocus.current = emailRef.current;
         }
       } else {
-        setFormError('Something went wrong. Please try again.');
+        setFormError('Something went wrong. Please check your credentials and try again.');
       }
       fail();
     }
   };
 
-  const openDemo = (role: UserRole) => {
-    login(role);
-    router.push(homeFor(role));
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+
+    const found = validate(values);
+    setErrors(found);
+    setTouched({ email: true, password: true });
+    if (found.email || found.password) {
+      (found.email ? emailRef : passwordRef).current?.focus();
+      fail();
+      return;
+    }
+
+    await executeSignIn(values.email, values.password);
+  };
+
+  /** Fill demo credentials and submit normally */
+  const selectDemoRole = async (role: UserRole) => {
+    if (busy) return;
+    const creds = DEMO_CREDENTIALS[role];
+    if (!creds) return;
+    setValues({ email: creds.email, password: creds.password });
+    setErrors({});
+    setTouched({ email: true, password: true });
+    await executeSignIn(creds.email, creds.password);
   };
 
   return (
@@ -464,9 +478,9 @@ export function LoginForm() {
           className="group flex w-full items-center justify-between rounded-lg text-left text-sm font-medium text-[var(--navy)]/70 transition-colors hover:text-[var(--navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/40"
         >
           <span>
-            Explore a demo workspace
+            Explore with demo accounts
             <span className="mt-0.5 block text-xs font-normal text-[var(--muted-text)] sm:ml-2 sm:mt-0 sm:inline">
-              sample data, no account needed
+              password: Demo@12345
             </span>
           </span>
           <ChevronDown className={cn('size-4 transition-transform duration-300', demoOpen && 'rotate-180')} />
@@ -481,20 +495,21 @@ export function LoginForm() {
               transition={{ duration: 0.35, ease: EASE_OUT }}
               className="overflow-hidden"
             >
-              <ul className="grid grid-cols-2 gap-2 pt-4">
+              <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-4">
                 {DEMO_ROLES.map((r, i) => (
                   <motion.li
                     key={r.role}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.3, delay: i * 0.04 }}
+                    transition={{ duration: 0.3, delay: i * 0.03 }}
                   >
                     <button
                       type="button"
-                      onClick={() => openDemo(r.role)}
-                      className="group/demo flex w-full items-center gap-2.5 rounded-xl border border-[var(--border-brand)] px-3 py-2.5 text-left text-[13px] font-medium text-[var(--navy)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[var(--brand-orange)]/40 hover:bg-[var(--brand-orange)]/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/40"
+                      disabled={busy}
+                      onClick={() => selectDemoRole(r.role)}
+                      className="group/demo flex w-full items-center gap-2 rounded-xl border border-[var(--border-brand)] px-2.5 py-2 text-left text-[12px] font-medium text-[var(--navy)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[var(--brand-orange)]/40 hover:bg-[var(--brand-orange)]/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/40 disabled:opacity-60"
                     >
-                      <r.icon className="size-4 shrink-0 text-[var(--brand-orange)] transition-transform duration-300 group-hover/demo:scale-110" />
+                      <r.icon className="size-3.5 shrink-0 text-[var(--brand-orange)] transition-transform duration-300 group-hover/demo:scale-110" />
                       <span className="truncate">{r.title}</span>
                     </button>
                   </motion.li>

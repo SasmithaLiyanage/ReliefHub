@@ -9,7 +9,7 @@ import {
   Heart, MessageSquare, Building2, ShieldCheck, BarChart3, Settings,
   ChevronLeft, ChevronRight, LogOut, UserCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -32,8 +32,13 @@ export function Sidebar() {
   const { user, canAccessNav, logout } = useAuth();
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
-  const visibleNav = navConfig.filter((item) => canAccessNav(item.id));
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const visibleNav = mounted ? navConfig.filter((item) => canAccessNav(item.id)) : navConfig;
 
   return (
     <TooltipProvider delay={0}>

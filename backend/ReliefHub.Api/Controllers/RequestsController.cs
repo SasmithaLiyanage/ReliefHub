@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using ReliefHub.Api.Hubs;
 using ReliefHub.Api.Security;
 using ReliefHub.Application.Common;
 using ReliefHub.Application.DTOs.Requests;
@@ -19,10 +21,12 @@ namespace ReliefHub.Api.Controllers;
 public class RequestsController : ControllerBase
 {
     private readonly IAssistanceRequestService _requestService;
+    private readonly IHubContext<OperationsHub> _hubContext;
 
-    public RequestsController(IAssistanceRequestService requestService)
+    public RequestsController(IAssistanceRequestService requestService, IHubContext<OperationsHub> hubContext)
     {
         _requestService = requestService;
+        _hubContext = hubContext;
     }
 
     private Guid CurrentUserId => Guid.Parse(User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value
@@ -50,6 +54,23 @@ public class RequestsController : ControllerBase
         CancellationToken ct)
     {
         var result = await _requestService.CreateAsync(dto, CurrentUserId, idempotencyKey, ct);
+        
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("RequestCreated", new
+            {
+                id = result.Id,
+                referenceNumber = result.ReferenceNumber,
+                category = result.Category,
+                priority = result.Priority,
+                crisisEventId = result.CrisisEventId
+            }, ct);
+        }
+        catch
+        {
+            // Logging or ignore real-time dispatch failure so HTTP response succeeds
+        }
+
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
     }
 
@@ -158,6 +179,22 @@ public class RequestsController : ControllerBase
         CancellationToken ct)
     {
         var result = await _requestService.UpdateStatusAsync(id, dto, CurrentUserId, CurrentUserRole, ct);
+
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("RequestStatusChanged", new
+            {
+                id = result.Id,
+                referenceNumber = result.ReferenceNumber,
+                to = result.Status.ToString(),
+                status = result.Status.ToString()
+            }, ct);
+        }
+        catch
+        {
+            // Ignore real-time broadcast error
+        }
+
         return Ok(result);
     }
 

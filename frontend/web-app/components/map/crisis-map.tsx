@@ -45,12 +45,11 @@ export function CrisisMap({
   // Zoom / Pan state for vector simulation
   const [zoomLevel, setZoomLevel] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [hoveredItem, setHoveredItem] = useState<{
-    type: 'request' | 'shelter' | 'depot';
-    data: any;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [hoveredItem, setHoveredItem] = useState<
+    | { type: 'request'; data: AssistanceRequest; x: number; y: number }
+    | { type: 'shelter'; data: Shelter; x: number; y: number }
+    | null
+  >(null);
 
   // Sri Lanka Geographic Bounds for normalized projection:
   // Lat: 5.9 to 9.9 N, Lng: 79.5 to 81.9 E
@@ -418,7 +417,7 @@ export function CrisisMap({
               <div className="flex items-center justify-between gap-1 mb-1.5">
                 <PriorityBadge priority={hoveredItem.data.priority} size="sm" />
                 <span className="text-[10px] font-mono text-slate-400">
-                  {hoveredItem.data.id}
+                  {hoveredItem.data.referenceNumber || `#${hoveredItem.data.id.slice(0, 8).toUpperCase()}`}
                 </span>
               </div>
               <p className="font-semibold text-slate-100 truncate">
@@ -430,7 +429,7 @@ export function CrisisMap({
               <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400 border-t border-slate-800 pt-1.5">
                 <span>{hoveredItem.data.location.district}</span>
                 <span className="text-violet-400 font-medium">
-                  AI: {hoveredItem.data.aiRecommendation?.confidence || 88}%
+                  AI: {hoveredItem.data.aiRecommendation?.confidence ? `${Math.round(hoveredItem.data.aiRecommendation.confidence * 100)}%` : '88%'}
                 </span>
               </div>
             </div>
@@ -459,7 +458,7 @@ export function CrisisMap({
               <div className="flex items-center gap-2 mb-1">
                 <PriorityBadge priority={selectedRequest.priority} />
                 <span className="font-mono text-xs text-slate-400">
-                  {selectedRequest.id}
+                  {selectedRequest.referenceNumber || `#${selectedRequest.id.slice(0, 8).toUpperCase()}`}
                 </span>
               </div>
               <h4 className="font-bold text-slate-100 text-sm">

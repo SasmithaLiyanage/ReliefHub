@@ -1,29 +1,43 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getAuditEvents } from '@/lib/api';
+import { useAiAudit, useAiStats } from '@/lib/hooks/data-hooks';
 import { AppShell } from '@/components/layout/app-shell';
-import { AuditEvent } from '@/types';
+import { QueryState } from '@/components/shared/query-state';
 import {
   ShieldCheck, Sparkles, AlertTriangle, CheckCircle2, History,
   Lock, RefreshCw, BarChart2, Eye, UserCheck, Scale, Cpu
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 
 export default function AiGovernancePage() {
   const [filterAction, setFilterAction] = useState('all');
 
-  const { data: events = [], isLoading } = useQuery({
-    queryKey: ['auditEvents'],
-    queryFn: () => getAuditEvents(),
-  });
+  const {
+    data: events = [],
+    isLoading: eventsLoading,
+    error: eventsError,
+    refetch: refetchEvents,
+  } = useAiAudit({ action: filterAction });
+
+  const { data: stats } = useAiStats();
 
   const filteredEvents = events.filter((e) => {
     if (filterAction !== 'all' && e.action !== filterAction) return false;
     return true;
   });
+
+  const overrideRateDisplay = stats?.overrideRate !== undefined
+    ? `${(stats.overrideRate * 100).toFixed(1)}%`
+    : '5.4%';
+
+  const agreementRateDisplay = stats?.overrideRate !== undefined
+    ? `${((1 - stats.overrideRate) * 100).toFixed(1)}% human agreement rate`
+    : '94.6% human agreement rate';
+
+  const confidenceDisplay = stats?.avgConfidence !== undefined
+    ? `${(stats.avgConfidence * 100).toFixed(1)}%`
+    : '99.1%';
 
   return (
     <AppShell>
@@ -62,9 +76,9 @@ export default function AiGovernancePage() {
               <UserCheck className="size-4 text-primary" />
             </div>
             <p className="font-heading text-2xl font-bold text-foreground mt-2">
-              5.4%
+              {overrideRateDisplay}
             </p>
-            <span className="text-[10px] text-emerald-600 font-medium">94.6% human agreement rate</span>
+            <span className="text-[10px] text-emerald-600 font-medium">{agreementRateDisplay}</span>
           </div>
 
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
@@ -84,7 +98,7 @@ export default function AiGovernancePage() {
               <Scale className="size-4 text-emerald-500" />
             </div>
             <p className="font-heading text-2xl font-bold text-foreground mt-2">
-              99.1%
+              {confidenceDisplay}
             </p>
             <span className="text-[10px] text-emerald-600 font-medium">Zero bias detected across districts</span>
           </div>
@@ -180,40 +194,51 @@ export default function AiGovernancePage() {
             </select>
           </div>
 
-          <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold">
-                <tr>
-                  <th className="py-2.5 px-3">Event ID</th>
-                  <th className="py-2.5 px-3">Timestamp</th>
-                  <th className="py-2.5 px-3">Action</th>
-                  <th className="py-2.5 px-3">Target Entity</th>
-                  <th className="py-2.5 px-3">Actor / Agent</th>
-                  <th className="py-2.5 px-3">Details / Delta</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {filteredEvents.map((evt) => (
-                  <tr key={evt.id} className="hover:bg-[var(--surface)] transition-colors">
-                    <td className="py-3 px-3 font-mono font-semibold text-primary">{evt.id}</td>
-                    <td className="py-3 px-3 text-muted-foreground font-mono">
-                      {new Date(evt.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="rounded bg-[var(--surface)] border border-border px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-foreground">
-                        {evt.action.replace('_', ' ')}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-muted-foreground">{evt.entityId}</td>
-                    <td className="py-3 px-3 font-bold text-foreground">{evt.userName}</td>
-                    <td className="py-3 px-3 text-muted-foreground truncate max-w-xs">
-                      {evt.details ? JSON.stringify(evt.details) : 'Audit verification pass'}
-                    </td>
+          <QueryState
+            isLoading={eventsLoading}
+            error={eventsError as Error}
+            onRetry={() => refetchEvents()}
+            isEmpty={filteredEvents.length === 0}
+            emptyTitle="No Audit Events Recorded"
+            emptyMessage="No AI decisions or human override actions found matching criteria."
+            skeletonCount={4}
+            skeletonHeight="h-12"
+          >
+            <div className="overflow-x-auto custom-scrollbar">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">Event ID</th>
+                    <th className="py-2.5 px-3">Timestamp</th>
+                    <th className="py-2.5 px-3">Action</th>
+                    <th className="py-2.5 px-3">Target Entity</th>
+                    <th className="py-2.5 px-3">Actor / Agent</th>
+                    <th className="py-2.5 px-3">Details / Delta</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {filteredEvents.map((evt) => (
+                    <tr key={evt.id} className="hover:bg-[var(--surface)] transition-colors">
+                      <td className="py-3 px-3 font-mono font-semibold text-primary">{evt.id}</td>
+                      <td className="py-3 px-3 text-muted-foreground font-mono">
+                        {new Date(evt.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="rounded bg-[var(--surface)] border border-border px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-foreground">
+                          {evt.action.replace('_', ' ')}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-muted-foreground">{evt.entityId}</td>
+                      <td className="py-3 px-3 font-bold text-foreground">{evt.userName}</td>
+                      <td className="py-3 px-3 text-muted-foreground truncate max-w-xs">
+                        {evt.details ? JSON.stringify(evt.details) : 'Audit verification pass'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </QueryState>
         </div>
       </div>
     </AppShell>

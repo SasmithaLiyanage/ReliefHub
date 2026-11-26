@@ -1,111 +1,18 @@
 'use client';
 
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
-import { User, UserRole } from '@/types';
-import { ROLE_CONFIGS, hasPermission, hasNavAccess } from './roles';
-import { endSession, loginWithPassword, readStoredUser } from './session';
-
-// Demo users for each role
-export const DEMO_USERS: Record<UserRole, User> = {
-  citizen: {
-    id: 'user-citizen-001',
-    email: 'kumara@example.lk',
-    name: 'Kumara Perera',
-    role: 'citizen',
-    phone: '+94 77 123 4567',
-    isActive: true,
-    createdAt: '2026-09-01T08:00:00Z',
-  },
-  emergency_coordinator: {
-    id: 'user-ec-001',
-    email: 'nishantha@ndmc.gov.lk',
-    name: 'Nishantha Silva',
-    role: 'emergency_coordinator',
-    organisation: 'National Disaster Management Centre',
-    organisationId: 'org-001',
-    isActive: true,
-    createdAt: '2026-01-15T08:00:00Z',
-  },
-  case_manager: {
-    id: 'user-cm-001',
-    email: 'dilani@redcross.lk',
-    name: 'Dilani Fernando',
-    role: 'case_manager',
-    organisation: 'Sri Lanka Red Cross',
-    organisationId: 'org-002',
-    isActive: true,
-    createdAt: '2026-02-20T08:00:00Z',
-  },
-  resource_manager: {
-    id: 'user-rm-001',
-    email: 'rajitha@logistics.gov.lk',
-    name: 'Rajitha Bandara',
-    role: 'resource_manager',
-    organisation: 'National Disaster Management Centre',
-    organisationId: 'org-001',
-    isActive: true,
-    createdAt: '2026-03-10T08:00:00Z',
-  },
-  shelter_admin: {
-    id: 'user-sa-001',
-    email: 'chaminda@shelters.lk',
-    name: 'Chaminda Jayawardena',
-    role: 'shelter_admin',
-    organisation: 'Municipal Council - Colombo',
-    organisationId: 'org-003',
-    isActive: true,
-    createdAt: '2026-04-05T08:00:00Z',
-  },
-  volunteer_coordinator: {
-    id: 'user-vc-001',
-    email: 'sathya@volunteer.lk',
-    name: 'Sathya Rajakaruna',
-    role: 'volunteer_coordinator',
-    organisation: 'Sri Lanka Red Cross',
-    organisationId: 'org-002',
-    isActive: true,
-    createdAt: '2026-05-12T08:00:00Z',
-  },
-  donor_officer: {
-    id: 'user-do-001',
-    email: 'priya@funding.lk',
-    name: 'Priya Wickramasinghe',
-    role: 'donor_officer',
-    organisation: 'National Disaster Management Centre',
-    organisationId: 'org-001',
-    isActive: true,
-    createdAt: '2026-06-01T08:00:00Z',
-  },
-  partner_officer: {
-    id: 'user-po-001',
-    email: 'anura@unicef.org',
-    name: 'Anura Dissanayake',
-    role: 'partner_officer',
-    organisation: 'UNICEF Sri Lanka',
-    organisationId: 'org-004',
-    isActive: true,
-    createdAt: '2026-07-15T08:00:00Z',
-  },
-  system_admin: {
-    id: 'user-admin-001',
-    email: 'admin@reliefhub.lk',
-    name: 'System Administrator',
-    role: 'system_admin',
-    organisation: 'ReliefHub',
-    isActive: true,
-    createdAt: '2026-01-01T00:00:00Z',
-  },
-};
+import type { User, UserRole } from '@/types';
+import { ROLE_CONFIGS, hasPermission, hasNavAccess, DEMO_CREDENTIALS } from './roles';
+import { endSession, loginWithPassword, readStoredUser, fetchCurrentUser } from './session';
 
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
-  /** Demo sign-in: switches to a sample user for the given role (no backend call). */
-  login: (role: UserRole) => void;
-  /** Real sign-in against `POST /api/auth/login`. Throws `AuthError` on failure. */
+  isLoading: boolean;
+  /** Real sign-in against `/api/auth/login`. Throws `AuthError` on failure. */
   signIn: (email: string, password: string, options?: { remember?: boolean }) => Promise<User>;
   logout: () => void;
-  switchRole: (role: UserRole) => void;
+  switchRole: (role: UserRole) => Promise<User>;
   can: (permission: string) => boolean;
   canAccessNav: (navItem: string) => boolean;
 }
@@ -113,23 +20,33 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(DEMO_USERS.emergency_coordinator);
+  const [user, setUser] = useState<User | null>(() => readStoredUser());
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Restore a real session saved by `signIn` (browser storage is only readable after hydration).
+  // Sync session on mount from /api/auth/me
   useEffect(() => {
-    const stored = readStoredUser();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
-    if (stored) setUser(stored);
-  }, []);
+    let mounted = true;
 
-  const login = useCallback((role: UserRole) => {
-    // Entering a demo workspace ends any real session so it isn't restored on reload.
-    if (readStoredUser()) void endSession();
-    setUser(DEMO_USERS[role]);
+    fetchCurrentUser()
+      .then((curr) => {
+        if (mounted) {
+          setUser(curr);
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const signIn = useCallback(async (email: string, password: string, options?: { remember?: boolean }) => {
-    const signedIn = await loginWithPassword(email, password, options?.remember ?? false);
+    const signedIn = await loginWithPassword(email, password, options?.remember ?? true);
     setUser(signedIn);
     return signedIn;
   }, []);
@@ -137,11 +54,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     setUser(null);
     void endSession();
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login';
+    }
   }, []);
 
-  const switchRole = useCallback((role: UserRole) => {
-    setUser(DEMO_USERS[role]);
-  }, []);
+  const switchRole = useCallback(
+    async (role: UserRole) => {
+      const creds = DEMO_CREDENTIALS[role];
+      if (!creds) throw new Error(`Unknown role: ${role}`);
+      const signedIn = await signIn(creds.email, creds.password);
+      return signedIn;
+    },
+    [signIn]
+  );
 
   const can = useCallback(
     (permission: string) => {
@@ -160,18 +86,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <AuthContext value={{
-      user,
-      isAuthenticated: !!user,
-      login,
-      signIn,
-      logout,
-      switchRole,
-      can,
-      canAccessNav,
-    }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isAuthenticated: !!user,
+        isLoading,
+        signIn,
+        logout,
+        switchRole,
+        can,
+        canAccessNav,
+      }}
+    >
       {children}
-    </AuthContext>
+    </AuthContext.Provider>
   );
 }
 

@@ -130,7 +130,7 @@ export function ContextPanel({
           <div className="flex items-center gap-2">
             <PriorityBadge priority={request.priority} />
             <span className="font-mono text-xs font-bold text-muted-foreground">
-              {request.id}
+              {request.referenceNumber || `#${request.id.slice(0, 8).toUpperCase()}`}
             </span>
           </div>
           <button

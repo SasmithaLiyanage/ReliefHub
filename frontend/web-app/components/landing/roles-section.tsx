@@ -12,12 +12,11 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react';
-import { useAuth } from '@/lib/auth';
 import type { UserRole } from '@/types';
 import { EASE_OUT } from './config';
 import { Eyebrow, Reveal, SplitWords } from './motion-primitives';
 
-/** Same role shortcuts as the previous landing page – uses the existing demo auth (`login(role)`). */
+/** Role shortcuts taking user to login preset filling seeded demo credentials. */
 const ROLES: { role: UserRole; label: string; desc: string; href: string; icon: LucideIcon }[] = [
   { role: 'emergency_coordinator', label: 'Emergency Coordinator', desc: 'Real-time command centre with interactive map & live incident queue', href: '/dashboard', icon: Satellite },
   { role: 'citizen', label: 'Citizen Portal', desc: 'Request emergency food, water, medical aid, or find the nearest shelter', href: '/citizen', icon: User },
@@ -29,12 +28,10 @@ const ROLES: { role: UserRole; label: string; desc: string; href: string; icon: 
 
 export function RolesSection() {
   const router = useRouter();
-  const { login } = useAuth();
   const reduce = useReducedMotion();
 
-  const open = (role: UserRole, href: string) => {
-    login(role);
-    router.push(href);
+  const open = (role: UserRole, _href?: string) => {
+    router.push(`/login?role=${role}`);
   };
 
   return (

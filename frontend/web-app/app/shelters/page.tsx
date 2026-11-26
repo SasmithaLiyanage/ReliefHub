@@ -1,13 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { getShelters } from '@/lib/api';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { getShelters, checkInShelter } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { AppShell } from '@/components/layout/app-shell';
+import { QueryState } from '@/components/shared/query-state';
 import { Shelter } from '@/types';
 import {
   Home, Users, MapPin, Phone, Plus, CheckCircle2, AlertTriangle,
-  Search, Filter, ShieldCheck, HeartPulse, Sparkles, Bed, Utensils
+  Search, Filter, ShieldCheck, HeartPulse, Sparkles, Bed, Utensils, Loader2
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,8 +17,16 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { z } from 'zod';
+
+const checkInSchema = z.object({
+  headOfHousehold: z.string().trim().min(2, 'Please enter head of household name'),
+  peopleCount: z.number().min(1, 'At least 1 person required for check-in'),
+});
 
 export default function SheltersPage() {
+  const queryClient = useQueryClient();
+  const { can, user } = useAuth();
   const [search, setSearch] = useState('');
   const [districtFilter, setDistrictFilter] = useState('all');
   const [selectedShelter, setSelectedShelter] = useState<Shelter | null>(null);
@@ -24,44 +34,70 @@ export default function SheltersPage() {
   const [checkInCount, setCheckInCount] = useState(4);
   const [headOfHousehold, setHeadOfHousehold] = useState('');
 
-  const { data: initialShelters = [], isLoading } = useQuery({
+  const { data: shelters = [], isLoading, error, refetch } = useQuery({
     queryKey: ['shelters'],
     queryFn: () => getShelters(),
   });
 
-  const [shelters, setShelters] = useState<Shelter[] | null>(null);
-  const currentShelters = shelters || initialShelters;
+  const checkInMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: { headOfHousehold: string; peopleCount: number } }) =>
+      checkInShelter(id, data),
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['shelters'] });
+      setCheckInModalOpen(false);
+      setHeadOfHousehold('');
+      toast.success(`Checked in family of ${vars.data.peopleCount} (${vars.data.headOfHousehold}) into shelter`);
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : 'Failed to check in evacuees';
+      toast.error(msg);
+    },
+  });
 
-  const totalCapacity = currentShelters.reduce((acc, s) => acc + s.totalCapacity, 0);
-  const totalOccupancy = currentShelters.reduce((acc, s) => acc + s.currentOccupancy, 0);
+  const canManageShelters = can('manage_shelters') || user?.role === 'emergency_coordinator' || user?.role === 'shelter_admin' || user?.role === 'system_admin';
+
+  const totalCapacity = shelters.reduce((acc, s) => acc + s.totalCapacity, 0);
+  const totalOccupancy = shelters.reduce((acc, s) => acc + s.currentOccupancy, 0);
   const overallRate = totalCapacity > 0 ? Math.round((totalOccupancy / totalCapacity) * 100) : 0;
 
-  const filteredShelters = currentShelters.filter((s) => {
+  const filteredShelters = shelters.filter((s) => {
     if (search && !s.name.toLowerCase().includes(search.toLowerCase())) return false;
     if (districtFilter !== 'all' && s.location.district !== districtFilter) return false;
     return true;
   });
 
   const handleConfirmCheckIn = () => {
-    if (!selectedShelter || !headOfHousehold) {
-      toast.error('Please enter Head of Household name');
+    if (!canManageShelters) {
+      toast.error('You do not have permission to register shelter check-ins');
       return;
     }
 
-    if (selectedShelter.currentOccupancy + checkInCount > selectedShelter.totalCapacity) {
-      toast.error('Shelter does not have enough remaining capacity');
+    if (!selectedShelter) return;
+
+    const validation = checkInSchema.safeParse({
+      headOfHousehold,
+      peopleCount: checkInCount,
+    });
+
+    if (!validation.success) {
+      const err = validation.error.issues[0]?.message || 'Please check form input';
+      toast.error(err);
       return;
     }
 
-    const updated = currentShelters.map((s) =>
-      s.id === selectedShelter.id
-        ? { ...s, currentOccupancy: s.currentOccupancy + checkInCount }
-        : s
-    );
+    const availableSpace = selectedShelter.totalCapacity - selectedShelter.currentOccupancy;
+    if (checkInCount > availableSpace) {
+      toast.error(`Shelter only has ${availableSpace} remaining beds available`);
+      return;
+    }
 
-    setShelters(updated);
-    setCheckInModalOpen(false);
-    toast.success(`Checked in family of ${checkInCount} (${headOfHousehold}) into ${selectedShelter.name}`);
+    checkInMutation.mutate({
+      id: selectedShelter.id,
+      data: {
+        headOfHousehold: headOfHousehold.trim(),
+        peopleCount: checkInCount,
+      },
+    });
   };
 
   return (
@@ -73,7 +109,7 @@ export default function SheltersPage() {
             <h1 className="font-heading text-xl sm:text-2xl font-extrabold text-foreground flex items-center gap-2">
               <span>Shelter Operations & Evacuation Centers</span>
               <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
-                {currentShelters.length} Shelters
+                {shelters.length} Shelters
               </span>
             </h1>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
@@ -81,18 +117,20 @@ export default function SheltersPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => {
-                setSelectedShelter(currentShelters[0] || null);
-                setCheckInModalOpen(true);
-              }}
-              className="brand-gradient text-white font-semibold text-xs shadow-sm"
-            >
-              <Plus className="size-3.5 mr-1.5" />
-              Check-In Displaced Family
-            </Button>
-          </div>
+          {canManageShelters && (
+            <div className="flex items-center gap-2">
+              <Button
+                onClick={() => {
+                  setSelectedShelter(shelters[0] || null);
+                  setCheckInModalOpen(true);
+                }}
+                className="brand-gradient text-white font-semibold text-xs shadow-sm"
+              >
+                <Plus className="size-3.5 mr-1.5" />
+                Check-In Displaced Family
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* ── 3 Summary KPI Meters ── */}
@@ -117,7 +155,7 @@ export default function SheltersPage() {
               {totalOccupancy.toLocaleString()} <span className="text-xs text-muted-foreground font-normal">evacuees</span>
             </p>
             <p className="text-[10px] text-blue-600 font-medium mt-1">
-              {totalCapacity - totalOccupancy} remaining beds available
+              {Math.max(0, totalCapacity - totalOccupancy)} remaining beds available
             </p>
           </div>
 
@@ -134,7 +172,7 @@ export default function SheltersPage() {
                 className={`h-full rounded-full ${
                   overallRate > 85 ? 'bg-red-500' : 'bg-emerald-500'
                 }`}
-                style={{ width: `${overallRate}%` }}
+                style={{ width: `${Math.min(100, overallRate)}%` }}
               />
             </div>
           </div>
@@ -161,118 +199,130 @@ export default function SheltersPage() {
             <option value="Colombo">Colombo</option>
             <option value="Gampaha">Gampaha</option>
             <option value="Ratnapura">Ratnapura</option>
+            <option value="Badulla">Badulla</option>
             <option value="Batticaloa">Batticaloa</option>
           </select>
         </div>
 
-        {/* ── Shelters Grid ── */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredShelters.map((s) => {
-            const occupancyPct = Math.round((s.currentOccupancy / s.totalCapacity) * 100);
-            const isFull = occupancyPct >= 95;
-            const isHigh = occupancyPct >= 80;
+        {/* ── Shelters Grid with QueryState ── */}
+        <QueryState
+          isLoading={isLoading}
+          error={error}
+          onRetry={() => refetch()}
+          isEmpty={filteredShelters.length === 0}
+          emptyTitle="No shelters found"
+          emptyMessage="No relief shelters match your filter criteria."
+        >
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredShelters.map((s) => {
+              const occupancyPct = Math.round((s.currentOccupancy / s.totalCapacity) * 100);
+              const isFull = occupancyPct >= 95;
+              const isHigh = occupancyPct >= 80;
 
-            return (
-              <div
-                key={s.id}
-                className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4 flex flex-col justify-between hover:border-slate-400 transition-all"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h4 className="font-bold text-foreground text-sm font-heading">
-                        {s.name}
-                      </h4>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-                        <MapPin className="size-3.5 text-slate-400" />
-                        <span>{s.location.address} ({s.location.district})</span>
-                      </p>
-                    </div>
+              return (
+                <div
+                  key={s.id}
+                  className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4 flex flex-col justify-between hover:border-slate-400 transition-all"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="font-bold text-foreground text-sm font-heading">
+                          {s.name}
+                        </h4>
+                        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
+                          <MapPin className="size-3.5 text-slate-400" />
+                          <span>{s.location.address} ({s.location.district})</span>
+                        </p>
+                      </div>
 
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
-                        isFull
-                          ? 'bg-red-500/10 text-red-600'
-                          : isHigh
-                          ? 'bg-amber-500/10 text-amber-600'
-                          : 'bg-emerald-500/10 text-emerald-600'
-                      }`}
-                    >
-                      {isFull ? 'At Capacity' : `${occupancyPct}% Full`}
-                    </span>
-                  </div>
-
-                  {/* Meter Bar */}
-                  <div className="mt-4 space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-muted-foreground">Capacity</span>
-                      <span className="font-mono font-semibold text-foreground">
-                        {s.currentOccupancy} / {s.totalCapacity} Beds
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
+                          isFull
+                            ? 'bg-red-500/10 text-red-600'
+                            : isHigh
+                            ? 'bg-amber-500/10 text-amber-600'
+                            : 'bg-emerald-500/10 text-emerald-600'
+                        }`}
+                      >
+                        {isFull ? 'At Capacity' : `${occupancyPct}% Full`}
                       </span>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-[var(--surface)] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          isFull ? 'bg-red-500' : isHigh ? 'bg-amber-500' : 'bg-primary'
-                        }`}
-                        style={{ width: `${occupancyPct}%` }}
-                      />
-                    </div>
-                  </div>
 
-                  {/* Services & Facilities */}
-                  <div className="mt-4 space-y-1.5">
-                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      Available Facilities
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {s.facilities.map((fac, idx) => (
-                        <span
-                          key={idx}
-                          className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium text-muted-foreground border border-border"
-                        >
-                          {fac}
+                    {/* Meter Bar */}
+                    <div className="mt-4 space-y-1">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-muted-foreground">Capacity</span>
+                        <span className="font-mono font-semibold text-foreground">
+                          {s.currentOccupancy} / {s.totalCapacity} Beds
                         </span>
-                      ))}
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-[var(--surface)] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            isFull ? 'bg-red-500' : isHigh ? 'bg-amber-500' : 'bg-primary'
+                          }`}
+                          style={{ width: `${Math.min(100, occupancyPct)}%` }}
+                        />
+                      </div>
                     </div>
+
+                    {/* Services & Facilities */}
+                    <div className="mt-4 space-y-1.5">
+                      <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        Available Facilities
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {s.facilities.map((fac, idx) => (
+                          <span
+                            key={idx}
+                            className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium text-muted-foreground border border-border"
+                          >
+                            {fac}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {s.accessibilityFeatures && s.accessibilityFeatures.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-1">
+                        {s.accessibilityFeatures.map((acc, idx) => (
+                          <span
+                            key={idx}
+                            className="rounded-md bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400"
+                          >
+                            ♿ {acc}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {s.accessibilityFeatures && s.accessibilityFeatures.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-1">
-                      {s.accessibilityFeatures.map((acc, idx) => (
-                        <span
-                          key={idx}
-                          className="rounded-md bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400"
-                        >
-                          ♿ {acc}
-                        </span>
-                      ))}
+                  {/* Footer Actions */}
+                  <div className="pt-3 border-t border-border flex items-center justify-between">
+                    <div className="text-xs">
+                      <p className="text-[10px] text-muted-foreground">Coordinator</p>
+                      <p className="font-bold text-foreground">{s.contactPerson}</p>
                     </div>
-                  )}
-                </div>
 
-                {/* Footer Actions */}
-                <div className="pt-3 border-t border-border flex items-center justify-between">
-                  <div className="text-xs">
-                    <p className="text-[10px] text-muted-foreground">Coordinator</p>
-                    <p className="font-bold text-foreground">{s.contactPerson}</p>
+                    {canManageShelters && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          setSelectedShelter(s);
+                          setCheckInModalOpen(true);
+                        }}
+                      >
+                        Check In
+                      </Button>
+                    )}
                   </div>
-
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      setSelectedShelter(s);
-                      setCheckInModalOpen(true);
-                    }}
-                  >
-                    Check In
-                  </Button>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </QueryState>
 
         {/* ── Check-In Modal ── */}
         {selectedShelter && (
@@ -283,7 +333,7 @@ export default function SheltersPage() {
                   Check-In Evacuees to {selectedShelter.name}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  Available space: {selectedShelter.totalCapacity - selectedShelter.currentOccupancy} beds remaining.
+                  Available space: {Math.max(0, selectedShelter.totalCapacity - selectedShelter.currentOccupancy)} beds remaining.
                 </DialogDescription>
               </DialogHeader>
 
@@ -303,7 +353,7 @@ export default function SheltersPage() {
                   <Input
                     type="number"
                     min={1}
-                    max={selectedShelter.totalCapacity - selectedShelter.currentOccupancy}
+                    max={Math.max(1, selectedShelter.totalCapacity - selectedShelter.currentOccupancy)}
                     value={checkInCount}
                     onChange={(e) => setCheckInCount(Number(e.target.value))}
                     className="mt-1 h-9 text-xs font-mono"
@@ -314,8 +364,20 @@ export default function SheltersPage() {
                   <Button variant="outline" size="sm" onClick={() => setCheckInModalOpen(false)}>
                     Cancel
                   </Button>
-                  <Button size="sm" className="brand-gradient text-white font-semibold" onClick={handleConfirmCheckIn}>
-                    Confirm Check-In
+                  <Button
+                    size="sm"
+                    disabled={checkInMutation.isPending}
+                    className="brand-gradient text-white font-semibold"
+                    onClick={handleConfirmCheckIn}
+                  >
+                    {checkInMutation.isPending ? (
+                      <>
+                        <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+                        Checking in…
+                      </>
+                    ) : (
+                      'Confirm Check-In'
+                    )}
                   </Button>
                 </div>
               </div>
