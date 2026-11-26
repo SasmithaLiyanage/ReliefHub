@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Polly;
 using Polly.Extensions.Http;
 using Polly.Timeout;
@@ -24,6 +27,24 @@ public static class DependencyInjection
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.Configure<JwtOptions>(config.GetSection("Jwt"));
         services.AddSingleton<ITokenService, TokenService>();
+
+        // Module C: Logistics, Inventory, Allocations, Dispatches, Partner Requests & Scoring Config
+        services.Configure<AllocationScoringOptions>(config.GetSection(AllocationScoringOptions.SectionName));
+        services.Replace(ServiceDescriptor.Singleton(sp =>
+            sp.GetRequiredService<IOptions<AllocationScoringOptions>>().Value.ToWeights()));
+
+        services.AddScoped<ILogisticsContextRepository, LogisticsContextRepository>();
+        services.AddScoped<IResourceTypeRepository, ResourceTypeRepository>();
+        services.AddScoped<IWarehouseRepository, WarehouseRepository>();
+        services.AddScoped<IInventoryRepository, InventoryRepository>();
+        services.AddScoped<IResourceAllocationRepository, ResourceAllocationRepository>();
+        services.AddScoped<IDispatchRecordRepository, DispatchRecordRepository>();
+        services.AddScoped<IPartnerRequestRepository, PartnerRequestRepository>();
+
+        // Shared Module B repositories consumed by Module C workflows (TryAdd avoids colliding with Module B registration)
+        services.TryAddScoped<IAssistanceRequestRepository, AssistanceRequestRepository>();
+        services.TryAddScoped<IRequestHistoryRepository, RequestHistoryRepository>();
+        services.TryAddScoped<IHumanDecisionRepository, HumanDecisionRepository>();
 
         // Module D: Shelters, Volunteers, Outbox, RouteCache & Resilient Maps (HttpClient + Polly)
         services.AddScoped<IOutbox, OutboxService>();
@@ -67,7 +88,11 @@ public static class DependencyInjection
         // AI Provider (Strategy/Fallback) for optional multilingual translation and SitRep generation
         services.AddHttpClient<LlmAiProvider>();
         services.AddSingleton<RuleBasedAiProvider>();
-        services.AddScoped<IAiProvider, CompositeAiProvider>();
+        services.AddScoped<IAiProvider>(sp =>
+            new CompositeAiProvider(
+                sp.GetRequiredService<LlmAiProvider>(),
+                sp.GetRequiredService<RuleBasedAiProvider>(),
+                sp.GetService<ILogger<CompositeAiProvider>>()));
 
         // Background workers for hourly KPI snapshots and notification outbox/retry dispatch
         services.AddHostedService<KpiSnapshotHostedService>();

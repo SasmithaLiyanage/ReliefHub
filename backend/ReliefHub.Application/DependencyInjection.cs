@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using ReliefHub.Application.Events;
 using ReliefHub.Application.Interfaces;
 using ReliefHub.Application.Services;
+using ReliefHub.Application.Services.Logistics;
 using ReliefHub.Application.Services.Notifications;
 using ReliefHub.Application.Strategies;
 
@@ -13,6 +15,19 @@ public static class DependencyInjection
     {
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserAdminService, UserAdminService>();
+
+        // Module C: Resource & Logistics Management, Allocation Strategy & Shortage Resolution
+        services.TryAddSingleton(new AllocationScoringWeights());
+        services.AddScoped<IAllocationStrategy, MultiConstraintAllocationStrategy>();
+        services.AddScoped<ShortageResolver>();
+
+        services.AddScoped<IResourceTypeService, ResourceTypeService>();
+        services.AddScoped<IWarehouseService, WarehouseService>();
+        services.AddScoped<IInventoryService, InventoryService>();
+        services.AddScoped<IAllocationService, AllocationService>();
+        services.AddScoped<IDispatchService, DispatchService>();
+        services.AddScoped<IPartnerRequestService, PartnerRequestService>();
+        services.AddScoped<ILogisticsSummaryService, LogisticsSummaryService>();
 
         // Module D: Shelters, Volunteers, Maps Coverage, Strategies, Factory & Observer
         services.AddSingleton<IOutboxEventFactory, OutboxEventFactory>();

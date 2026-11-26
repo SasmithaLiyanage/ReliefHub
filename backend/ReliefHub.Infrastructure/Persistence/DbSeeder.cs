@@ -461,6 +461,66 @@ public static class DbSeeder
             await db.SaveChangesAsync();
         }
 
+        if (!await db.DispatchRecords.AnyAsync())
+        {
+            var seededAllocations = await db.ResourceAllocations
+                .Where(a => a.Status == AllocationStatus.Allocated
+                         || a.Status == AllocationStatus.Dispatched
+                         || a.Status == AllocationStatus.Delivered)
+                .OrderBy(a => a.CreatedAtUtc)
+                .ToListAsync();
+
+            var vehicles = new[]
+            {
+                "WP LKA-4521 (Covered Relief Truck)",
+                "WP CAA-8194 (DMC Supply Van)",
+                "UV BGA-3012 (4x4 Field Pickup)",
+                "WP ND-6740 (Water Bowser Lorry)"
+            };
+            var drivers = new[]
+            {
+                ("Ruwan Perera", "+94772345612"),
+                ("Kasun Jayawardena", "+94714567823"),
+                ("Nimal Dissanayake", "+94769871234"),
+                ("Tharindu Silva", "+94775123490")
+            };
+
+            for (var i = 0; i < seededAllocations.Count; i++)
+            {
+                var alloc = seededAllocations[i];
+                var (driverName, driverPhone) = drivers[i % drivers.Length];
+                var dispatchStatus = alloc.Status switch
+                {
+                    AllocationStatus.Delivered => DispatchStatus.Delivered,
+                    AllocationStatus.Dispatched => DispatchStatus.InTransit,
+                    _ => DispatchStatus.Scheduled
+                };
+                DateTime? dispatchedAt = dispatchStatus is DispatchStatus.InTransit or DispatchStatus.Delivered
+                    ? alloc.CreatedAtUtc.AddHours(3)
+                    : null;
+                DateTime? deliveredAt = dispatchStatus == DispatchStatus.Delivered
+                    ? alloc.CreatedAtUtc.AddHours(5)
+                    : null;
+
+                db.DispatchRecords.Add(new DispatchRecord
+                {
+                    ResourceAllocationId = alloc.Id,
+                    VehicleDescription   = vehicles[i % vehicles.Length],
+                    DriverName           = driverName,
+                    DriverPhone          = driverPhone,
+                    Status               = dispatchStatus,
+                    DispatchedAtUtc      = dispatchedAt,
+                    DeliveredAtUtc       = deliveredAt,
+                    RouteDistanceKm      = Math.Round(6.5m + (i % 5) * 4.2m, 2),
+                    EstimatedMinutes     = 20 + (i % 5) * 12,
+                    Notes                = "Coordinated via ReliefHub Western/Uva logistics dispatch desk."
+                });
+            }
+
+            if (seededAllocations.Count > 0)
+                await db.SaveChangesAsync();
+        }
+
         if (!await db.CommunicationTemplates.AnyAsync())
         {
             db.CommunicationTemplates.AddRange(
