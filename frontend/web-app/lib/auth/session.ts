@@ -136,7 +136,9 @@ function clearAll() {
 export async function loginWithPassword(email: string, password: string, remember: boolean): Promise<User> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/auth/login`, {
+    // Call the Next.js /api/auth/login route so it can set the httpOnly access_token cookie
+    // that the proxy route reads for all subsequent API calls.
+    res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.trim(), password }),
@@ -146,7 +148,14 @@ export async function loginWithPassword(email: string, password: string, remembe
   }
   if (!res.ok) throw await readError(res);
 
-  return persist((await res.json()) as ApiAuthResponse, remember);
+  const data = await res.json() as { user: ApiUser; expiresAtUtc: string };
+  // The Next.js login route already set httpOnly cookies; just persist user metadata locally.
+  const user = toUser(data.user);
+  clearAll();
+  const s = store(remember);
+  s.setItem(KEYS.user, JSON.stringify(user));
+  s.setItem(KEYS.expires, data.expiresAtUtc);
+  return user;
 }
 
 /** Saves tokens + profile (never the password) and returns the app user. */
