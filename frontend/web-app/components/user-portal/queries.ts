@@ -7,6 +7,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { hasRealSession } from '@/lib/auth/session';
 import {
+  getMyAssignments,
+  getMyVolunteerStatus,
+  getOpportunities,
   getMyRequests,
   getMyTasks,
   getMyVolunteerProfile,
@@ -22,6 +25,9 @@ export const qk = {
   volunteer: ['portal', 'volunteer'] as const,
   tasks: ['portal', 'tasks'] as const,
   shelters: (district?: string) => ['portal', 'shelters', district ?? 'all'] as const,
+  volunteerStatus: ['portal', 'volunteer', 'status'] as const,
+  opportunities: ['portal', 'volunteer', 'opportunities'] as const,
+  assignments: ['portal', 'volunteer', 'assignments'] as const,
 };
 
 /* ─── Session presence (localStorage / sessionStorage) ──────────────────── */
@@ -61,3 +67,12 @@ export const useMyTasks = (enabled = true) => useQuery({ queryKey: qk.tasks, que
 
 export const useShelters = (district?: string) =>
   useQuery({ queryKey: qk.shelters(district), queryFn: () => getShelters({ district }) });
+
+export const useVolunteerStatus = (enabled = true) =>
+  useQuery({ queryKey: qk.volunteerStatus, queryFn: getMyVolunteerStatus, enabled });
+
+export const useOpportunities = (enabled = true) =>
+  useQuery({ queryKey: qk.opportunities, queryFn: getOpportunities, enabled });
+
+export const useMyAssignments = (enabled = true) =>
+  useQuery({ queryKey: qk.assignments, queryFn: getMyAssignments, enabled });

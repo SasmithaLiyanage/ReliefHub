@@ -298,6 +298,108 @@ export const updateTaskStatus = (taskId: string, status: TaskStatus, hoursWorked
     body: { status, hoursWorked },
   });
 
+/* ─── Volunteer Workplace (signed-in volunteer) ─────────────────────────── */
+
+/** Why the volunteer can't go online / accept right now (null = no restriction). */
+export type VolunteerRestriction = 'offline' | 'pending_verification' | 'rejected' | null;
+export type AssignmentStatus = 'offered' | 'accepted' | 'declined' | 'completed' | 'no_show';
+
+/** GET/PUT /volunteers/me/status – "Go Online / Go Offline". */
+export interface VolunteerOnlineStatus {
+  volunteerId: string;
+  online: boolean;
+  status: VolunteerStatus;
+  verificationStatus: VerificationStatus;
+  canGoOnline: boolean;
+  restriction: VolunteerRestriction;
+  activeAssignments: number;
+  pendingInvitations: number;
+}
+
+export interface VolunteerOpportunity {
+  taskId: string;
+  title: string;
+  description: string;
+  location: Geo;
+  status: TaskStatus;
+  requiredSkill?: string | null;
+  skillMatch: boolean;
+  volunteersNeeded: number;
+  spotsRemaining: number;
+  startsAtUtc: string;
+  endsAtUtc: string;
+  crisisEventId: string;
+  crisisName?: string | null;
+  distanceKm?: number | null;
+  withinTravelRange: boolean;
+  postedAtUtc: string;
+}
+
+export interface VolunteerOpportunities {
+  canAccept: boolean;
+  restriction: VolunteerRestriction;
+  items: VolunteerOpportunity[];
+}
+
+/** One of my assignments: offered = invitation, accepted = active, completed = contribution. */
+export interface MyAssignment {
+  id: string;
+  status: AssignmentStatus;
+  offeredAtUtc: string;
+  respondedAtUtc?: string | null;
+  completedAtUtc?: string | null;
+  hoursWorked?: number | null;
+  taskId: string;
+  title: string;
+  description: string;
+  location: Geo;
+  taskStatus: TaskStatus;
+  requiredSkill?: string | null;
+  startsAtUtc: string;
+  endsAtUtc: string;
+  crisisEventId: string;
+  crisisName?: string | null;
+  requestId?: string | null;
+}
+
+/** Returns null when the user hasn't registered as a volunteer (404). */
+export async function getMyVolunteerStatus(): Promise<VolunteerOnlineStatus | null> {
+  try {
+    return await apiFetch<VolunteerOnlineStatus>('/volunteers/me/status');
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** Going offline never cancels accepted assignments (enforced by the API). */
+export const setMyVolunteerStatus = (online: boolean) =>
+  apiFetch<VolunteerOnlineStatus>('/volunteers/me/status', { method: 'PUT', body: { online } });
+
+export const getOpportunities = () => apiFetch<VolunteerOpportunities>('/volunteers/opportunities');
+
+export const acceptOpportunity = (taskId: string) =>
+  apiFetch<MyAssignment>(`/volunteers/opportunities/${taskId}/accept`, { method: 'POST' });
+
+export const declineOpportunity = (taskId: string) =>
+  apiFetch<void>(`/volunteers/opportunities/${taskId}/decline`, { method: 'POST' });
+
+export const getMyAssignments = () => apiFetch<MyAssignment[]>('/volunteers/assignments/mine');
+
+/** Invitations (offered assignments) – existing endpoints. */
+export const acceptInvitation = (assignmentId: string) =>
+  apiFetch<unknown>(`/volunteers/assignments/${assignmentId}/accept`, { method: 'POST' });
+export const declineInvitation = (assignmentId: string) =>
+  apiFetch<unknown>(`/volunteers/assignments/${assignmentId}/decline`, { method: 'POST' });
+export const completeAssignment = (assignmentId: string, hoursWorked: number) =>
+  apiFetch<unknown>(`/volunteers/assignments/${assignmentId}/complete`, { method: 'POST', body: { hoursWorked } });
+
+export const updateVolunteerSkills = (volunteerId: string, skills: { name: string; level?: number }[]) =>
+  apiFetch<VolunteerProfile>(`/volunteers/${volunteerId}/skills`, { method: 'PUT', body: { skills } });
+
+export const updateVolunteerAvailability = (volunteerId: string, availability: Availability[]) =>
+  apiFetch<VolunteerProfile>(`/volunteers/${volunteerId}/availability`, { method: 'PUT', body: { availability } });
+
 /* ─── Shelters (public) ─────────────────────────────────────────────────── */
 
 export type ShelterStatus = 'open' | 'full' | 'closed' | 'planned';

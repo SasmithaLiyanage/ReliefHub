@@ -55,51 +55,9 @@ import {
   SkeletonRows,
   StatusBadge,
 } from '@/components/user-portal/ui';
+import { Chip, Err, fieldCls, LANGUAGES, SKILL_PRESETS } from '@/components/user-portal/volunteer-ui';
+import { VolunteerAvailabilityCard } from '@/components/user-portal/availability-card';
 
-const SKILL_PRESETS = [
-  'First aid',
-  'Search & rescue',
-  'Swimming / boat handling',
-  'Cooking',
-  'Driving',
-  'Logistics',
-  'Nursing',
-  'Counselling',
-  'Teaching',
-  'Translation',
-  'Construction',
-  'IT support',
-];
-const LANGUAGES = ['Sinhala', 'Tamil', 'English'];
-
-const fieldCls =
-  'w-full rounded-xl border border-[var(--border-brand)] bg-[var(--surface)] px-3.5 text-[15px] text-[var(--navy)] outline-none transition-[background-color,border-color,box-shadow] placeholder:text-[var(--muted-text)]/70 hover:border-[var(--navy)]/25 focus:border-[var(--brand-orange)] focus:bg-white focus:ring-4 focus:ring-[var(--brand-orange)]/12 aria-[invalid=true]:border-destructive';
-
-function Err({ id, msg }: { id: string; msg?: string }) {
-  return msg ? (
-    <p id={id} role="alert" className="mt-2 flex items-center gap-1.5 text-[13px] text-destructive">
-      <AlertCircle className="size-3.5" />
-      {msg}
-    </p>
-  ) : null;
-}
-
-function Chip({ on, onToggle, children }: { on: boolean; onToggle: () => void; children: React.ReactNode }) {
-  return (
-    <label
-      className={cn(
-        'inline-flex cursor-pointer select-none items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-medium transition-all duration-200 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[var(--brand-orange)]/25',
-        on
-          ? 'border-[var(--brand-orange)] bg-[var(--brand-orange)]/10 text-[#B44C08]'
-          : 'border-[var(--border-brand)] text-[var(--navy)]/70 hover:border-[var(--navy)]/25',
-      )}
-    >
-      <input type="checkbox" checked={on} onChange={onToggle} className="sr-only" />
-      {on && <Check className="size-3.5" strokeWidth={3} />}
-      {children}
-    </label>
-  );
-}
 
 /* ─── Registration (POST /volunteers/register) ──────────────────────────── */
 
@@ -528,6 +486,7 @@ function VolunteerOverview({ profile }: { profile: VolunteerProfile }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-6">
+        <VolunteerAvailabilityCard />
         <Panel title="My volunteer tasks" description="Tasks coordinators have offered to you">
           <div role="tablist" aria-label="Task filter" className="mb-4 inline-flex rounded-xl bg-[var(--surface)] p-1">
             {(

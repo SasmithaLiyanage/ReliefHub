@@ -5,8 +5,15 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import {
+  ArrowLeftRight,
+  BriefcaseBusiness,
+  CalendarClock,
   ChevronsLeft,
   ClipboardList,
+  Compass,
+  Inbox,
+  ListChecks,
+  Trophy,
   ExternalLink,
   HandHeart,
   Home,
@@ -35,7 +42,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ApiError } from '@/lib/api/user-portal';
-import { useMyRequests, useProfile, useRealSession } from './queries';
+import { useMyRequests, useProfile, useRealSession, useVolunteerStatus } from './queries';
 import { initials, isActiveRequest } from './status';
 
 /* ─── Navigation (only features the API supports) ───────────────────────── */
@@ -45,8 +52,11 @@ type NavItem = {
   label: string;
   icon: LucideIcon;
   match: (p: string) => boolean;
-  badge?: 'activeRequests';
+  badge?: 'activeRequests' | 'invitations';
 };
+
+/** Which signed-in area the shell is rendering: the personal dashboard or the Volunteer Workplace. */
+export type PortalArea = 'citizen' | 'volunteer';
 
 export const PORTAL_NAV: NavItem[] = [
   { href: '/citizen', label: 'Overview', icon: LayoutDashboard, match: (p) => p === '/citizen' },
@@ -69,9 +79,51 @@ export const PORTAL_NAV: NavItem[] = [
     icon: HandHeart,
     match: (p) => p.startsWith('/citizen/volunteer'),
   },
+  {
+    href: '/volunteer/workplace',
+    label: 'Volunteer Workplace',
+    icon: BriefcaseBusiness,
+    match: (p) => p.startsWith('/volunteer'),
+  },
   { href: '/citizen/shelters', label: 'Find Shelters', icon: Home, match: (p) => p.startsWith('/citizen/shelters') },
   { href: '/citizen/profile', label: 'My Profile', icon: UserCircle, match: (p) => p.startsWith('/citizen/profile') },
 ];
+
+const W = '/volunteer/workplace';
+
+/** Volunteer Workplace navigation – only sections the API supports. */
+export const WORKPLACE_NAV: NavItem[] = [
+  { href: W, label: 'Overview', icon: LayoutDashboard, match: (p) => p === W },
+  {
+    href: `${W}/opportunities`,
+    label: 'Available Opportunities',
+    icon: Compass,
+    match: (p) => p.startsWith(`${W}/opportunities`),
+  },
+  { href: `${W}/assignments`, label: 'My Assignments', icon: ListChecks, match: (p) => p.startsWith(`${W}/assignments`) },
+  {
+    href: `${W}/invitations`,
+    label: 'Invitations',
+    icon: Inbox,
+    match: (p) => p.startsWith(`${W}/invitations`),
+    badge: 'invitations',
+  },
+  { href: `${W}/contributions`, label: 'My Contributions', icon: Trophy, match: (p) => p.startsWith(`${W}/contributions`) },
+  { href: `${W}/profile`, label: 'Volunteer Profile', icon: UserCircle, match: (p) => p.startsWith(`${W}/profile`) },
+  {
+    href: `${W}/availability`,
+    label: 'Availability Settings',
+    icon: CalendarClock,
+    match: (p) => p.startsWith(`${W}/availability`),
+  },
+];
+
+const AREA = {
+  citizen: { nav: PORTAL_NAV, section: 'My ReliefHub', switchTo: { href: W, label: 'Volunteer Workplace' } },
+  volunteer: { nav: WORKPLACE_NAV, section: 'Volunteer Workplace', switchTo: { href: '/citizen', label: 'My Dashboard' } },
+} as const;
+
+type Badges = { activeRequests?: number; invitations?: number };
 
 /* ─── Collapsed-sidebar preference (per browser) ────────────────────────── */
 
@@ -104,18 +156,20 @@ const collapseStore = {
 function NavLinks({
   collapsed,
   onNavigate,
-  activeCount,
+  badges,
+  area,
 }: {
   collapsed: boolean;
   onNavigate?: () => void;
-  activeCount?: number;
+  badges: Badges;
+  area: PortalArea;
 }) {
   const pathname = usePathname();
   return (
     <ul className="space-y-1">
-      {PORTAL_NAV.map((item) => {
+      {AREA[area].nav.map((item) => {
         const active = item.match(pathname);
-        const count = item.badge === 'activeRequests' ? activeCount : undefined;
+        const count = item.badge ? badges[item.badge] : undefined;
         return (
           <li key={item.href}>
             <Link
@@ -151,7 +205,7 @@ function NavLinks({
                     active ? 'bg-white/25 text-white' : 'bg-[var(--brand-orange)] text-white',
                     collapsed ? 'absolute right-1.5 top-1.5 h-4 min-w-4 px-1 text-[9px]' : 'ml-auto h-5',
                   )}
-                  aria-label={`${count} active`}
+                  aria-label={item.badge === 'invitations' ? `${count} pending` : `${count} active`}
                 >
                   {count}
                 </span>
@@ -161,6 +215,30 @@ function NavLinks({
         );
       })}
     </ul>
+  );
+}
+
+/** Jump between the personal dashboard and the Volunteer Workplace (same account). */
+function AreaSwitch({ area, collapsed, onNavigate }: { area: PortalArea; collapsed: boolean; onNavigate?: () => void }) {
+  const to = AREA[area].switchTo;
+  return (
+    <Link
+      href={to.href}
+      onClick={onNavigate}
+      title={collapsed ? `Switch to ${to.label}` : undefined}
+      className={cn(
+        'flex h-11 items-center gap-3 rounded-xl border border-white/10 px-3 text-sm font-medium text-white/70 transition-colors hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/60',
+        collapsed && 'justify-center px-0',
+      )}
+    >
+      <ArrowLeftRight className="size-[18px] shrink-0 text-[var(--brand-orange)]" />
+      {!collapsed && (
+        <span className="truncate">
+          <span className="sr-only">Switch to </span>
+          {to.label}
+        </span>
+      )}
+    </Link>
   );
 }
 
@@ -192,7 +270,7 @@ function SidebarFooter({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-function DesktopSidebar({ activeCount }: { activeCount?: number }) {
+function DesktopSidebar({ badges, area }: { badges: Badges; area: PortalArea }) {
   const collapsed = useSyncExternalStore(collapseStore.subscribe, collapseStore.get, () => false);
   return (
     <motion.aside
@@ -225,12 +303,15 @@ function DesktopSidebar({ activeCount }: { activeCount?: number }) {
 
       <nav className="relative flex-1 overflow-y-auto px-3 pt-4" aria-label="Main">
         {!collapsed && (
-          <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/35">My ReliefHub</p>
+          <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/35">
+            {AREA[area].section}
+          </p>
         )}
-        <NavLinks collapsed={collapsed} activeCount={activeCount} />
+        <NavLinks collapsed={collapsed} badges={badges} area={area} />
       </nav>
 
       <div className="relative space-y-3 p-3">
+        {area === 'volunteer' && <AreaSwitch area={area} collapsed={collapsed} />}
         <SidebarFooter collapsed={collapsed} />
         <button
           type="button"
@@ -250,7 +331,17 @@ function DesktopSidebar({ activeCount }: { activeCount?: number }) {
   );
 }
 
-function MobileDrawer({ open, onClose, activeCount }: { open: boolean; onClose: () => void; activeCount?: number }) {
+function MobileDrawer({
+  open,
+  onClose,
+  badges,
+  area,
+}: {
+  open: boolean;
+  onClose: () => void;
+  badges: Badges;
+  area: PortalArea;
+}) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -301,9 +392,10 @@ function MobileDrawer({ open, onClose, activeCount }: { open: boolean; onClose: 
               </button>
             </div>
             <nav className="relative flex-1 overflow-y-auto px-3 pt-3" aria-label="Main">
-              <NavLinks collapsed={false} onNavigate={onClose} activeCount={activeCount} />
+              <NavLinks collapsed={false} onNavigate={onClose} badges={badges} area={area} />
             </nav>
-            <div className="relative p-3">
+            <div className="relative space-y-3 p-3">
+              {area === 'volunteer' && <AreaSwitch area={area} collapsed={false} onNavigate={onClose} />}
               <SidebarFooter collapsed={false} />
             </div>
           </motion.div>
@@ -315,7 +407,17 @@ function MobileDrawer({ open, onClose, activeCount }: { open: boolean; onClose: 
 
 /* ─── Top bar ───────────────────────────────────────────────────────────── */
 
-function TopBar({ onMenu, name, email }: { onMenu: () => void; name?: string; email?: string }) {
+function TopBar({
+  onMenu,
+  name,
+  email,
+  area,
+}: {
+  onMenu: () => void;
+  name?: string;
+  email?: string;
+  area: PortalArea;
+}) {
   const router = useRouter();
   const { logout } = useAuth();
   const [query, setQuery] = useState('');
@@ -353,7 +455,17 @@ function TopBar({ onMenu, name, email }: { onMenu: () => void; name?: string; em
           </p>
         </div>
 
-        <form onSubmit={onSearch} role="search" className="relative ml-auto hidden w-full max-w-sm md:block">
+        {area === 'volunteer' && (
+          <span className="ml-auto hidden items-center gap-2 rounded-full border border-[var(--border-brand)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--navy)]/75 md:inline-flex">
+            <BriefcaseBusiness className="size-3.5 text-[var(--brand-orange)]" />
+            Volunteer Workplace
+          </span>
+        )}
+        <form
+          onSubmit={onSearch}
+          role="search"
+          className={cn('relative ml-auto hidden w-full max-w-sm', area === 'citizen' && 'md:block')}
+        >
           <label htmlFor="portal-search" className="sr-only">
             Search your requests
           </label>
@@ -398,8 +510,11 @@ function TopBar({ onMenu, name, email }: { onMenu: () => void; name?: string; em
               <DropdownMenuItem onClick={() => router.push('/citizen/profile')} className="h-9 rounded-lg">
                 <UserCircle /> My profile
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => router.push('/citizen/volunteer')} className="h-9 rounded-lg">
-                <HandHeart /> Volunteering
+              <DropdownMenuItem onClick={() => router.push('/citizen')} className="h-9 rounded-lg">
+                <LayoutDashboard /> My dashboard
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => router.push('/volunteer/workplace')} className="h-9 rounded-lg">
+                <BriefcaseBusiness /> Volunteer Workplace
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => router.push('/')} className="h-9 rounded-lg">
                 <ExternalLink /> ReliefHub website
@@ -467,29 +582,31 @@ function SignInGate() {
 
 /* ─── Shell ─────────────────────────────────────────────────────────────── */
 
-export function PortalShell({ children }: { children: ReactNode }) {
+export function PortalShell({ children, area = 'citizen' }: { children: ReactNode; area?: PortalArea }) {
   const session = useRealSession();
   const { user } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const signedIn = session === true;
   const profile = useProfile(signedIn);
-  const requests = useMyRequests(signedIn);
+  const requests = useMyRequests(signedIn && area === 'citizen');
+  const volunteerStatus = useVolunteerStatus(signedIn && area === 'volunteer');
   const expired = profile.error instanceof ApiError && profile.error.status === 401;
-  const activeCount = requests.data?.filter((r) => isActiveRequest(r.status)).length;
+  const badges: Badges = signedIn
+    ? {
+        activeRequests: requests.data?.filter((r) => isActiveRequest(r.status)).length,
+        invitations: volunteerStatus.data?.pendingInvitations,
+      }
+    : {};
 
   const name = profile.data?.fullName ?? (signedIn ? user?.name : undefined);
   const email = profile.data?.email ?? (signedIn ? user?.email : undefined);
 
   return (
     <div className="flex min-h-svh w-full bg-[var(--surface)] font-sans text-[var(--navy)] antialiased">
-      <DesktopSidebar activeCount={signedIn ? activeCount : undefined} />
-      <MobileDrawer
-        open={menuOpen}
-        onClose={() => setMenuOpen(false)}
-        activeCount={signedIn ? activeCount : undefined}
-      />
+      <DesktopSidebar badges={badges} area={area} />
+      <MobileDrawer open={menuOpen} onClose={() => setMenuOpen(false)} badges={badges} area={area} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar onMenu={() => setMenuOpen(true)} name={name} email={email} />
+        <TopBar onMenu={() => setMenuOpen(true)} name={name} email={email} area={area} />
         <main id="main" className="flex-1">
           {session === null ? null : !signedIn || expired ? <SignInGate /> : children}
         </main>

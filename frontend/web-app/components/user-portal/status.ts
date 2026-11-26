@@ -15,12 +15,14 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type {
+  AssignmentStatus,
   RequestCategory,
   RequestPriority,
   RequestStatus,
   ShelterStatus,
   TaskStatus,
   VerificationStatus,
+  VolunteerRestriction,
   VolunteerStatus,
 } from '@/lib/api/user-portal';
 
@@ -155,6 +157,30 @@ export const VERIFICATION: Record<VerificationStatus, { label: string; tone: Ton
   },
   verified: { label: 'Verified volunteer', tone: 'success', hint: 'You can be matched to field tasks.' },
   rejected: { label: 'Not approved', tone: 'danger', hint: 'Contact a volunteer coordinator for details.' },
+};
+
+export const ASSIGNMENT_STATUS: Record<AssignmentStatus, { label: string; tone: Tone }> = {
+  offered: { label: 'Invitation', tone: 'warning' },
+  accepted: { label: 'Active', tone: 'progress' },
+  completed: { label: 'Completed', tone: 'success' },
+  declined: { label: 'Declined', tone: 'neutral' },
+  no_show: { label: 'Missed', tone: 'danger' },
+};
+
+/** Why a volunteer can't take on new work right now (from the API's `restriction`). */
+export const RESTRICTION: Record<Exclude<VolunteerRestriction, null>, { title: string; body: string }> = {
+  offline: {
+    title: "You're currently offline",
+    body: 'Go online to accept new opportunities and invitations. You can still browse and review them.',
+  },
+  pending_verification: {
+    title: 'Verification pending',
+    body: 'A volunteer coordinator is reviewing your registration. You can accept opportunities once you are verified.',
+  },
+  rejected: {
+    title: 'Application not approved',
+    body: 'Your volunteer application was not approved. Contact a volunteer coordinator for details.',
+  },
 };
 
 export const SHELTER_STATUS: Record<ShelterStatus, { label: string; tone: Tone }> = {

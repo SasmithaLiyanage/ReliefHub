@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { VolunteerAvailabilityCard } from '@/components/user-portal/availability-card';
 import { HERO_MEDIA } from '@/components/landing/config';
 import { useMyRequests, useMyTasks, useProfile, useVolunteerProfile } from '@/components/user-portal/queries';
 import { ActivityFeed, buildActivity, RequestRow, RequestTracker } from '@/components/user-portal/requests';
@@ -185,6 +186,8 @@ export default function OverviewView() {
       <div className="mb-8">
         <QuickActions />
       </div>
+
+      <VolunteerAvailabilityCard className="mb-8" />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
