@@ -200,7 +200,13 @@ export function TopBar() {
       {user && (
         <div className="flex items-center gap-2">
           <div className="flex size-8 items-center justify-center rounded-full brand-gradient text-xs font-bold text-white">
-            {user.name.split(' ').map(w => w[0]).join('').slice(0, 2)}
+            {(user.name || user.email || 'User')
+              .split(' ')
+              .filter(Boolean)
+              .map(w => w[0])
+              .join('')
+              .slice(0, 2)
+              .toUpperCase()}
           </div>
         </div>
       )}

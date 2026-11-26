@@ -117,7 +117,7 @@ export function Sidebar() {
         <div className="border-t border-border p-3">
           {!collapsed && user && (
             <div className="mb-2 rounded-lg bg-[var(--surface)] p-2.5">
-              <p className="text-xs font-semibold text-foreground truncate">{user.name}</p>
+              <p className="text-xs font-semibold text-foreground truncate">{user.name || user.email || 'User'}</p>
               <p className="text-[10px] text-muted-foreground truncate">{user.organisation || user.role}</p>
             </div>
           )}

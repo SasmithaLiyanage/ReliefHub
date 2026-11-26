@@ -332,6 +332,17 @@ public class AssistanceRequestService : IAssistanceRequestService
 
         var prevStatus = request.Status;
         request.Status = targetStatus;
+        if (!string.IsNullOrWhiteSpace(dto.Priority) && Enum.TryParse<Priority>(dto.Priority, true, out var newPriority))
+        {
+            request.Priority = newPriority;
+            request.PriorityScore = newPriority switch
+            {
+                Priority.Critical => 92m,
+                Priority.High => 72m,
+                Priority.Medium => 48m,
+                _ => 22m
+            };
+        }
         request.UpdatedAtUtc = DateTime.UtcNow;
         if (targetStatus == RequestStatus.Closed || targetStatus == RequestStatus.Delivered)
         {

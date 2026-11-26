@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api/client';
-import type { AssistanceRequest, RequestStatus, DuplicateFlag, Evidence } from '@/types';
+import type { AssistanceRequest, RequestStatus, Priority, DuplicateFlag, Evidence } from '@/types';
 
 export interface CreateAssistanceRequestDto {
   crisisEventId?: string;
@@ -63,11 +63,12 @@ export async function createAssistanceRequest(data: CreateAssistanceRequestDto):
 export async function updateRequestStatus(
   id: string,
   status: RequestStatus,
-  note?: string
+  note?: string,
+  priority?: Priority | string
 ): Promise<AssistanceRequest> {
   return apiClient<AssistanceRequest>(`/requests/${id}/status`, {
     method: 'PUT',
-    body: JSON.stringify({ status, note }),
+    body: JSON.stringify({ status, note, priority }),
   });
 }
 

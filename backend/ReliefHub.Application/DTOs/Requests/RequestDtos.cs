@@ -109,6 +109,8 @@ public record UpdateStatusDto
     [Required]
     public string Status { get; init; } = "";
 
+    public string? Priority { get; init; }
+
     [MaxLength(2000)]
     public string? Note { get; init; }
 }

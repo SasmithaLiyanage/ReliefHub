@@ -18,9 +18,10 @@ const priorityConfig: Record<Priority, { label: string; color: string; bg: strin
   low: { label: 'Low', color: 'text-white', bg: 'bg-[var(--priority-low)]', icon: CheckCircle },
 };
 
-export function PriorityBadge({ priority, size = 'default' }: { priority: Priority; size?: 'sm' | 'default' }) {
-  const config = priorityConfig[priority];
-  const Icon = config.icon;
+export function PriorityBadge({ priority, size = 'default' }: { priority: Priority | string; size?: 'sm' | 'default' }) {
+  const normKey = (priority ? String(priority).toLowerCase() : 'medium') as Priority;
+  const config = priorityConfig[normKey] || priorityConfig.medium;
+  const Icon = config.icon || Minus;
   return (
     <span
       className={cn(
@@ -50,9 +51,31 @@ const statusConfig: Record<RequestStatus, { label: string; color: string; icon: 
   escalated: { label: 'Escalated', color: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400', icon: ArrowUpRight },
 };
 
-export function StatusBadge({ status, size = 'default' }: { status: RequestStatus; size?: 'sm' | 'default' }) {
-  const config = statusConfig[status];
-  const Icon = config.icon;
+const statusAliases: Record<string, RequestStatus> = {
+  underreview: 'under_review',
+  under_review: 'under_review',
+  in_review: 'under_review',
+  inreview: 'under_review',
+  submitted: 'submitted',
+  verified: 'verified',
+  approved: 'approved',
+  allocated: 'allocated',
+  dispatched: 'dispatched',
+  delivered: 'delivered',
+  closed: 'closed',
+  rejected: 'rejected',
+  escalated: 'escalated',
+};
+
+export function StatusBadge({ status, size = 'default' }: { status: RequestStatus | string; size?: 'sm' | 'default' }) {
+  const rawKey = status ? String(status).toLowerCase().replace(/-/g, '_') : 'submitted';
+  const mappedStatus = statusAliases[rawKey] || statusAliases[rawKey.replace(/_/g, '')] || (rawKey as RequestStatus);
+  const config = statusConfig[mappedStatus] || {
+    label: (status ? String(status) : 'Submitted').replace(/_/g, ' ').toUpperCase(),
+    color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    icon: Clock,
+  };
+  const Icon = config.icon || Clock;
   return (
     <span
       className={cn(
@@ -88,12 +111,14 @@ const categoryLabels: Record<RequestCategory, string> = {
   psychosocial: 'Psychosocial', transport: 'Transport', other: 'Other',
 };
 
-export function CategoryIcon({ category, showLabel = false }: { category: RequestCategory; showLabel?: boolean }) {
-  const Icon = categoryIcons[category];
+export function CategoryIcon({ category, showLabel = false }: { category: RequestCategory | string; showLabel?: boolean }) {
+  const normKey = (category ? String(category).toLowerCase() : 'other') as RequestCategory;
+  const Icon = categoryIcons[normKey] || HelpCircle;
+  const label = categoryLabels[normKey] || (category ? String(category) : 'Other');
   return (
     <span className="inline-flex items-center gap-1.5 text-muted-foreground">
       <Icon className="size-4" />
-      {showLabel && <span className="text-xs">{categoryLabels[category]}</span>}
+      {showLabel && <span className="text-xs">{label}</span>}
     </span>
   );
 }
