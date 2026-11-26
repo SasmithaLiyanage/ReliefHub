@@ -27,14 +27,123 @@ public class LlmAiProvider : IAiProvider
 
     public async Task<AiTriageResult> AnalyzeRequestAsync(AiTriageInput input, CancellationToken ct = default)
     {
+        var geminiKey = _config["Gemini:ApiKey"] 
+            ?? _config["Ai:ApiKey"] 
+            ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var geminiModel = _config["Gemini:Model"] ?? "gemini-2.0-flash";
+
+        if (!string.IsNullOrWhiteSpace(geminiKey))
+        {
+            try
+            {
+                return await CallGeminiAsync(input, geminiKey, geminiModel, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Gemini call failed. Attempting fallback.");
+                throw;
+            }
+        }
+
         var endpoint = _config["Ai:Endpoint"];
         var apiKey = _config["Ai:ApiKey"];
 
         if (string.IsNullOrWhiteSpace(endpoint))
         {
-            throw new InvalidOperationException("External AI Endpoint is not configured.");
+            throw new InvalidOperationException("External AI Endpoint or Gemini:ApiKey is not configured.");
         }
 
+        return await CallGenericLlmAsync(input, endpoint, apiKey, ct);
+    }
+
+    private async Task<AiTriageResult> CallGeminiAsync(AiTriageInput input, string apiKey, string model, CancellationToken ct)
+    {
+        string sanitizedDescription = SanitizePii(input.DescriptionCleaned);
+
+        var prompt = $$"""
+        You are a humanitarian emergency triage AI assistant for Sri Lanka disaster relief.
+        Analyze this citizen assistance request and classify category and priority with urgency score and clinical rationale.
+
+        Request details:
+        - Declared Category: {{input.Category}}
+        - Declared Urgency: {{input.DeclaredUrgency}}
+        - People Affected: {{input.PeopleAffected}}
+        - District: {{input.District ?? "Unknown"}}
+        - Incident Description: {{sanitizedDescription}}
+
+        Return ONLY a JSON object with this exact schema:
+        {
+          "recommendedCategory": "shelter" | "food" | "medical" | "water" | "rescue" | "clothing" | "transport" | "other",
+          "recommendedPriority": "low" | "medium" | "high" | "critical",
+          "priorityScore": <number between 0 and 100>,
+          "confidence": <number between 0.0 and 1.0>,
+          "rationale": "<2-3 sentence explanation of the risk factors, urgency, and recommended response>"
+        }
+        """;
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
+
+        var requestObj = new
+        {
+            contents = new[]
+            {
+                new
+                {
+                    parts = new[]
+                    {
+                        new { text = prompt }
+                    }
+                }
+            },
+            generationConfig = new
+            {
+                responseMimeType = "application/json",
+                temperature = 0.2
+            }
+        };
+
+        var json = JsonSerializer.Serialize(requestObj);
+        using var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(10));
+
+        var response = await _http.PostAsync(url, content, cts.Token);
+        if (!response.IsSuccessStatusCode)
+        {
+            var err = await response.Content.ReadAsStringAsync(ct);
+            throw new HttpRequestException($"Gemini API error ({response.StatusCode}): {err}");
+        }
+
+        var responseBody = await response.Content.ReadAsStringAsync(ct);
+        using var doc = JsonDocument.Parse(responseBody);
+        
+        var text = doc.RootElement
+            .GetProperty("candidates")[0]
+            .GetProperty("content")
+            .GetProperty("parts")[0]
+            .GetProperty("text")
+            .GetString();
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new InvalidOperationException("Gemini returned empty response.");
+        }
+
+        using var resultDoc = JsonDocument.Parse(text);
+        var root = resultDoc.RootElement;
+
+        string recCategory = root.TryGetProperty("recommendedCategory", out var catProp) ? catProp.GetString() ?? input.Category : input.Category;
+        string recPriority = root.TryGetProperty("recommendedPriority", out var prioProp) ? prioProp.GetString() ?? input.DeclaredUrgency : input.DeclaredUrgency;
+        decimal score = root.TryGetProperty("priorityScore", out var scoreProp) ? scoreProp.GetDecimal() : 75.0m;
+        decimal confidence = root.TryGetProperty("confidence", out var confProp) ? confProp.GetDecimal() : 0.90m;
+        string rationale = root.TryGetProperty("rationale", out var ratProp) ? ratProp.GetString() ?? "Classified by Gemini AI." : "AI triage recommendation.";
+
+        return new AiTriageResult(recCategory, recPriority, score, confidence, rationale, IsFallback: false);
+    }
+
+    private async Task<AiTriageResult> CallGenericLlmAsync(AiTriageInput input, string endpoint, string? apiKey, CancellationToken ct)
+    {
         // Privacy filter: Sanitize description to ensure NO PII is transmitted
         string sanitizedDescription = SanitizePii(input.DescriptionCleaned);
 
