@@ -570,6 +570,59 @@ public static class DbSeeder
                 });
             await db.SaveChangesAsync();
         }
+
+        // Module D demo seed data: additional Sri Lanka shelters (Colombo, Ratnapura, Batticaloa),
+        // shelter allocations, service areas, and cached routes.
+        if (!await db.Shelters.AnyAsync(s => s.Name == "Ratnapura District School"))
+        {
+            var extraShelters = new[]
+            {
+                new Shelter { Name = "Maligawatta Community Hall", OrganisationId = hq.Id, CrisisEventId = flood.Id, OperationalAreaId = floodAreas[1].Id, AddressText = "Maligawatta Rd, Colombo 10", District = "Colombo", Province = "Western", Latitude = 6.9380m, Longitude = 79.8730m, Capacity = 200, CurrentOccupancy = 156, IsAccessible = true, Status = ShelterStatus.Open, ContactPhone = "+94112345678", ContactPerson = "Saman Kumara", ManagerUserId = shelterAdmin.Id },
+                new Shelter { Name = "Ratnapura District School", OrganisationId = ngo.Id, CrisisEventId = landslide.Id, OperationalAreaId = landslideAreas[0].Id, AddressText = "Central Ratnapura", District = "Ratnapura", Province = "Sabaragamuwa", Latitude = 6.6920m, Longitude = 80.3950m, Capacity = 150, CurrentOccupancy = 98, IsAccessible = true, Status = ShelterStatus.Open, ContactPhone = "+94452223344", ContactPerson = "Pradeep Silva", ManagerUserId = shelterAdmin.Id },
+                new Shelter { Name = "Batticaloa Community Centre", OrganisationId = partnerOrganisation.Id, CrisisEventId = landslide.Id, OperationalAreaId = landslideAreas[1].Id, AddressText = "Batticaloa Town", District = "Batticaloa", Province = "Eastern", Latitude = 7.7250m, Longitude = 81.6900m, Capacity = 250, CurrentOccupancy = 134, IsAccessible = true, Status = ShelterStatus.Open, ContactPhone = "+94653334455", ContactPerson = "Thilak Rajapakse", ManagerUserId = shelterAdmin.Id }
+            };
+            db.Shelters.AddRange(extraShelters);
+            await db.SaveChangesAsync();
+            db.ShelterFacilities.AddRange(
+                new ShelterFacility { ShelterId = extraShelters[0].Id, Type = FacilityType.Medical, IsAvailable = true, Notes = "First aid & nurse desk" },
+                new ShelterFacility { ShelterId = extraShelters[0].Id, Type = FacilityType.Wheelchair, IsAvailable = true, Notes = "Wheelchair ramp & ground floor" },
+                new ShelterFacility { ShelterId = extraShelters[0].Id, Type = FacilityType.Food, IsAvailable = true, Notes = "Meals 3x daily" },
+                new ShelterFacility { ShelterId = extraShelters[1].Id, Type = FacilityType.Food, IsAvailable = true, Notes = "Meals 2x daily" },
+                new ShelterFacility { ShelterId = extraShelters[1].Id, Type = FacilityType.Water, IsAvailable = true, Notes = "Clean water supply" },
+                new ShelterFacility { ShelterId = extraShelters[2].Id, Type = FacilityType.Power, IsAvailable = true, Notes = "Backup generator" },
+                new ShelterFacility { ShelterId = extraShelters[2].Id, Type = FacilityType.Wheelchair, IsAvailable = true, Notes = "Ramp access" });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ShelterAllocations.AnyAsync())
+        {
+            var seededShelters = await db.Shelters.OrderBy(s => s.Name).ToListAsync();
+            if (seededShelters.Count > 0)
+            {
+                db.ShelterAllocations.AddRange(
+                    new ShelterAllocation { ShelterId = seededShelters[0].Id, HouseholdProfileId = householdProfile.Id, RequestId = requests[0].Id, PeopleCount = 4, Status = ShelterAllocationStatus.CheckedIn, AllocatedByUserId = shelterAdmin.Id, AllocatedAtUtc = now.AddDays(-2), CheckedInAtUtc = now.AddDays(-2) },
+                    new ShelterAllocation { ShelterId = seededShelters[Math.Min(1, seededShelters.Count - 1)].Id, HouseholdProfileId = householdProfile.Id, RequestId = requests[1].Id, PeopleCount = 3, Status = ShelterAllocationStatus.Reserved, AllocatedByUserId = shelterAdmin.Id, AllocatedAtUtc = now.AddHours(-6) });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        if (!await db.ServiceAreas.AnyAsync())
+        {
+            db.ServiceAreas.AddRange(
+                new ServiceArea { CrisisEventId = flood.Id, Name = "Colombo & Kelaniya Relief Zone", CenterLatitude = 6.9535m, CenterLongitude = 79.9050m, RadiusKm = 15m, Type = "ServiceCentre" },
+                new ServiceArea { CrisisEventId = flood.Id, Name = "Gampaha Mobile Distribution Hub", CenterLatitude = 7.0840m, CenterLongitude = 80.0098m, RadiusKm = 12m, Type = "DistributionHub" },
+                new ServiceArea { CrisisEventId = landslide.Id, Name = "Badulla & Passara Emergency Sector", CenterLatitude = 6.9850m, CenterLongitude = 81.0550m, RadiusKm = 20m, Type = "ServiceCentre" },
+                new ServiceArea { CrisisEventId = landslide.Id, Name = "Ratnapura Landslide Response Zone", CenterLatitude = 6.6828m, CenterLongitude = 80.3992m, RadiusKm = 25m, Type = "MedicalOutpost" });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.RouteCaches.AnyAsync())
+        {
+            db.RouteCaches.AddRange(
+                new RouteCache { OriginLatitude = 6.9271m, OriginLongitude = 79.8612m, DestinationLatitude = 6.9687m, DestinationLongitude = 79.9221m, DistanceKm = 9.40m, DurationMinutes = 22, Provider = "osrm", CachedAtUtc = now, ExpiresAtUtc = now.AddHours(24) },
+                new RouteCache { OriginLatitude = 6.9632m, OriginLongitude = 79.8783m, DestinationLatitude = 6.9320m, DestinationLongitude = 79.8947m, DistanceKm = 4.80m, DurationMinutes = 12, Provider = "osrm", CachedAtUtc = now, ExpiresAtUtc = now.AddHours(24) });
+            await db.SaveChangesAsync();
+        }
     }
 
     private static RequestStatus[] StatusPath(RequestStatus status) => status switch

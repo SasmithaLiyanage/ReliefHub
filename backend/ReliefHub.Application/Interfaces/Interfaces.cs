@@ -34,9 +34,23 @@ public interface IAuditService
 {
     Task LogAsync(Guid? actorId, string action, string entityType, string? entityId,
                   string? details, string? ip, CancellationToken ct = default);
+
+    /// <summary>Adds a rich audit event to the current unit of work without committing separately.</summary>
+    Task RecordAsync(Guid? actorId, string? actorName, string? actorRole, string action,
+                     string entityType, string? entityId, string? details,
+                     string? originalValue = null, string? newValue = null,
+                     bool isAiRelated = false, string? ip = null, CancellationToken ct = default);
 }
 
 public interface IUnitOfWork
 {
     Task<int> SaveChangesAsync(CancellationToken ct = default);
+    Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct = default);
+    Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default);
+}
+
+/// <summary>Transactional outbox contract for reliable domain event and realtime notification dispatch.</summary>
+public interface IOutbox
+{
+    Task EnqueueAsync(string type, string payloadJson, string idempotencyKey, CancellationToken ct = default);
 }
