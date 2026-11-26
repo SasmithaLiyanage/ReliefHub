@@ -7,6 +7,7 @@ import { ImpactSection } from '@/components/landing/impact-section';
 import { RolesSection } from '@/components/landing/roles-section';
 import { CtaSection } from '@/components/landing/cta-section';
 import { LandingFooter } from '@/components/landing/landing-footer';
+import { RespectReducedMotion } from '@/components/landing/reduced-motion';
 
 /**
  * Public ReliefHub landing page.
@@ -15,18 +16,20 @@ import { LandingFooter } from '@/components/landing/landing-footer';
  */
 export default function LandingPage() {
   return (
-    <div className="relative w-full overflow-x-clip bg-white font-sans text-[var(--navy)] antialiased">
-      <LandingNav />
-      <main>
-        <HeroSection />
-        <AboutSection />
-        <HowItWorksSection />
-        <FeaturesSection />
-        <ImpactSection />
-        <RolesSection />
-        <CtaSection />
-      </main>
-      <LandingFooter />
-    </div>
+    <RespectReducedMotion>
+      <div className="relative w-full overflow-x-clip bg-white font-sans text-[var(--navy)] antialiased">
+        <LandingNav />
+        <main>
+          <HeroSection />
+          <AboutSection />
+          <HowItWorksSection />
+          <FeaturesSection />
+          <ImpactSection />
+          <RolesSection />
+          <CtaSection />
+        </main>
+        <LandingFooter />
+      </div>
+    </RespectReducedMotion>
   );
 }

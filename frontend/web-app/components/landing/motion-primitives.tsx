@@ -22,10 +22,9 @@ type RevealProps = HTMLMotionProps<'div'> & {
 };
 
 export function Reveal({ delay = 0, y = 28, once = true, children, ...rest }: RevealProps) {
-  const reduce = useReducedMotion();
   return (
     <motion.div
-      initial={{ opacity: 0, y: reduce ? 0 : y }}
+      initial={{ opacity: 0, y: y }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once, amount: 0.25 }}
       transition={{ duration: 0.9, ease: EASE_OUT, delay }}
@@ -56,7 +55,6 @@ export function SplitWords({
   stagger = 0.07,
   immediate = false,
 }: SplitWordsProps) {
-  const reduce = useReducedMotion();
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true, amount: 0.4 });
   const show = immediate || inView;
@@ -73,7 +71,7 @@ export function SplitWords({
         >
           <motion.span
             className={cn('inline-block will-change-transform', wordClassName?.(word, i))}
-            initial={{ y: reduce ? 0 : '110%', opacity: reduce ? 0 : 1 }}
+            initial={{ y: '110%', opacity: 1 }}
             animate={show ? { y: '0%', opacity: 1 } : undefined}
             transition={{ duration: 1, ease: EASE_OUT, delay: delay + i * stagger }}
           >
@@ -101,7 +99,7 @@ export function Eyebrow({ children, tone = 'light' }: { children: ReactNode; ton
       <span
         className={cn(
           'text-[11px] font-semibold uppercase tracking-[0.28em]',
-          tone === 'light' ? 'text-[var(--brand-orange)]' : 'text-[#F5A26A]'
+          tone === 'light' ? 'text-[var(--brand-orange)]' : 'text-[#F5A26A]',
         )}
       >
         {children}
@@ -112,16 +110,24 @@ export function Eyebrow({ children, tone = 'light' }: { children: ReactNode; ton
 
 /* ─── CountUp: animated number, starts when visible ─────────────────────── */
 
-export function CountUp({ value, duration = 1.8, className }: { value: number; duration?: number; className?: string }) {
+export function CountUp({
+  value,
+  duration = 1.8,
+  className,
+}: {
+  value: number;
+  duration?: number;
+  className?: string;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref, { once: true, amount: 0.6 });
   const reduce = useReducedMotion();
   const [display, setDisplay] = useState(0);
 
   useEffect(() => {
-    if (!inView || reduce) return;
+    if (!inView) return;
     const controls = animate(0, value, {
-      duration,
+      duration: reduce ? 0 : duration,
       ease: EASE_OUT,
       onUpdate: (v) => setDisplay(Math.round(v)),
     });
@@ -130,14 +136,22 @@ export function CountUp({ value, duration = 1.8, className }: { value: number; d
 
   return (
     <span ref={ref} className={cn('tabular-nums', className)}>
-      {reduce ? value : display}
+      {display}
     </span>
   );
 }
 
 /* ─── Magnetic: subtle cursor pull for primary CTAs (pointer devices only) ─ */
 
-export function Magnetic({ children, strength = 0.25, className }: { children: ReactNode; strength?: number; className?: string }) {
+export function Magnetic({
+  children,
+  strength = 0.25,
+  className,
+}: {
+  children: ReactNode;
+  strength?: number;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const x = useMotionValue(0);

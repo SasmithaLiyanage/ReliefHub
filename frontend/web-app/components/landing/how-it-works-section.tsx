@@ -33,12 +33,11 @@ const STEPS = [
 export function HowItWorksSection() {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
-  const [active, setActive] = useState(reduce ? STEPS.length - 1 : -1);
+  const [active, setActive] = useState(-1);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.8', 'end 0.55'] });
   const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 30, restDelta: 0.001 });
 
   useMotionValueEvent(scrollYProgress, 'change', (p) => {
-    if (reduce) return;
     setActive(Math.min(STEPS.length - 1, Math.floor(p * STEPS.length + 0.15) - (p < 0.02 ? 1 : 0)));
   });
 
@@ -48,8 +47,14 @@ export function HowItWorksSection() {
       className="relative scroll-mt-20 overflow-hidden bg-[#14152E] py-24 text-white sm:py-32 lg:py-40"
     >
       <div aria-hidden className="landing-grid pointer-events-none absolute inset-0 opacity-[0.07]" />
-      <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 h-px w-[80%] -translate-x-1/2 bg-gradient-to-r from-transparent via-[var(--brand-orange)]/50 to-transparent" />
-      <div aria-hidden className="landing-aurora pointer-events-none absolute -top-40 left-1/3 size-[36rem] rounded-full bg-[var(--brand-red)]/15 blur-[120px]" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 top-0 h-px w-[80%] -translate-x-1/2 bg-gradient-to-r from-transparent via-[var(--brand-orange)]/50 to-transparent"
+      />
+      <div
+        aria-hidden
+        className="landing-aurora pointer-events-none absolute -top-40 left-1/3 size-[36rem] rounded-full bg-[var(--brand-red)]/15 blur-[120px]"
+      />
 
       <div className="relative mx-auto max-w-[1320px] px-5 sm:px-8">
         <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-end">
@@ -81,7 +86,7 @@ export function HowItWorksSection() {
               return (
                 <motion.li
                   key={step.title}
-                  initial={{ opacity: 0, y: reduce ? 0 : 40 }}
+                  initial={{ opacity: 0, y: 40 }}
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.4 }}
                   transition={{ duration: 0.9, ease: EASE_OUT, delay: i * 0.12 }}
@@ -102,13 +107,13 @@ export function HowItWorksSection() {
                         'relative grid size-16 place-items-center rounded-full border transition-all duration-700',
                         on
                           ? 'border-transparent brand-gradient shadow-[0_0_40px_-6px_rgba(226,98,14,0.8)]'
-                          : 'border-white/15 bg-[#1A1B3A]'
+                          : 'border-white/15 bg-[#1A1B3A]',
                       )}
                     >
                       <step.icon
                         className={cn(
                           'size-6 transition-all duration-500 group-hover:scale-110',
-                          on ? 'text-white' : 'text-white/45'
+                          on ? 'text-white' : 'text-white/45',
                         )}
                       />
                     </div>
@@ -118,7 +123,7 @@ export function HowItWorksSection() {
                     <span
                       className={cn(
                         'font-heading text-xs font-semibold tabular-nums tracking-[0.25em] transition-colors duration-500',
-                        on ? 'text-[var(--brand-orange)]' : 'text-white/35'
+                        on ? 'text-[var(--brand-orange)]' : 'text-white/35',
                       )}
                     >
                       STEP 0{i + 1}
@@ -127,7 +132,7 @@ export function HowItWorksSection() {
                     <p
                       className={cn(
                         'mt-3 text-sm leading-relaxed transition-colors duration-700 lg:mx-auto lg:max-w-[17rem]',
-                        on ? 'text-white/70' : 'text-white/40'
+                        on ? 'text-white/70' : 'text-white/40',
                       )}
                     >
                       {step.body}
