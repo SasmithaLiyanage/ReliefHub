@@ -34,7 +34,9 @@ function useActiveSection() {
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = 'contact';
       setActive(current);
     };
-    const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
     update();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
@@ -88,10 +90,17 @@ export function LandingNav() {
             'border',
             scrolled || open
               ? 'border-white/10 bg-[#14152E]/72 shadow-[0_20px_50px_-20px_rgba(10,10,30,0.6)] backdrop-blur-xl backdrop-saturate-150'
-              : 'border-transparent bg-transparent'
+              : 'border-transparent bg-transparent',
           )}
         >
-          <Link href="/" aria-label="ReliefHub home" onClick={(e) => { e.preventDefault(); go('home'); }}>
+          <Link
+            href="/"
+            aria-label="ReliefHub home"
+            onClick={(e) => {
+              e.preventDefault();
+              go('home');
+            }}
+          >
             <BrandLogo />
           </Link>
 
@@ -103,11 +112,14 @@ export function LandingNav() {
                 <li key={s.id}>
                   <a
                     href={`#${s.id}`}
-                    onClick={(e) => { e.preventDefault(); go(s.id); }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      go(s.id);
+                    }}
                     aria-current={isActive ? 'true' : undefined}
                     className={cn(
                       'group relative block px-3.5 py-2 text-sm font-medium transition-colors duration-300',
-                      isActive ? 'text-white' : 'text-white/65 hover:text-white'
+                      isActive ? 'text-white' : 'text-white/65 hover:text-white',
                     )}
                   >
                     {s.label}
@@ -117,7 +129,7 @@ export function LandingNav() {
                     <span
                       className={cn(
                         'absolute inset-x-3.5 -bottom-0.5 h-[2px] rounded-full brand-gradient transition-opacity duration-300',
-                        isActive ? 'opacity-100' : 'opacity-0'
+                        isActive ? 'opacity-100' : 'opacity-0',
                       )}
                     />
                   </a>
@@ -174,7 +186,10 @@ export function LandingNav() {
             transition={{ duration: reduce ? 0 : 0.7, ease: EASE_OUT }}
             className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-[#14152E] px-6 pb-10 pt-28 lg:hidden"
           >
-            <div aria-hidden className="pointer-events-none absolute -right-24 top-1/3 size-80 rounded-full bg-[var(--brand-orange)]/25 blur-[100px]" />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute -right-24 top-1/3 size-80 rounded-full bg-[var(--brand-orange)]/25 blur-[100px]"
+            />
             <ul className="relative flex flex-col">
               {NAV_SECTIONS.map((s, i) => (
                 <motion.li
@@ -187,7 +202,10 @@ export function LandingNav() {
                 >
                   <a
                     href={`#${s.id}`}
-                    onClick={(e) => { e.preventDefault(); go(s.id); }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      go(s.id);
+                    }}
                     className="group flex items-center justify-between py-5 font-heading text-3xl font-semibold text-white"
                   >
                     <span className="flex items-baseline gap-4">
@@ -206,12 +224,13 @@ export function LandingNav() {
               transition={{ duration: 0.6, ease: EASE_OUT, delay: 0.5 }}
               className="relative mt-10 flex flex-col gap-3"
             >
-              <CtaLink href={ROUTES.getStarted} className="w-full">Get Started</CtaLink>
-              <CtaLink href={ROUTES.login} variant="glass" className="w-full">Login</CtaLink>
-              <a
-                href={`tel:${DISASTER_HOTLINE}`}
-                className="mt-4 inline-flex items-center gap-2 text-sm text-white/60"
-              >
+              <CtaLink href={ROUTES.getStarted} className="w-full">
+                Get Started
+              </CtaLink>
+              <CtaLink href={ROUTES.login} variant="glass" className="w-full">
+                Login
+              </CtaLink>
+              <a href={`tel:${DISASTER_HOTLINE}`} className="mt-4 inline-flex items-center gap-2 text-sm text-white/60">
                 <Phone className="size-4 text-[var(--brand-orange)]" />
                 Disaster hotline <strong className="text-white">{DISASTER_HOTLINE}</strong>
               </a>

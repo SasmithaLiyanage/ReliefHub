@@ -200,7 +200,7 @@ export function HeroSection() {
         <div>
           {/* Tag */}
           <motion.div
-            initial={{ opacity: 0, y: reduce ? 0 : 14 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.45 }}
             className="mb-6 inline-flex items-center gap-3 rounded-full border border-white/15 bg-white/[0.06] py-1.5 pl-2 pr-4 text-xs font-medium text-white/80 backdrop-blur-md sm:mb-7"
@@ -221,7 +221,7 @@ export function HeroSection() {
             <motion.span
               aria-hidden
               className="block"
-              initial={{ opacity: 0, y: reduce ? 0 : 40 }}
+              initial={{ opacity: 0, y: 40 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 1, ease: EASE_OUT, delay: 0.85 }}
             >
@@ -231,7 +231,7 @@ export function HeroSection() {
 
           <div className="mt-7 lg:mt-9">
             <motion.p
-              initial={{ opacity: 0, y: reduce ? 0 : 22 }}
+              initial={{ opacity: 0, y: 22 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 1, ease: EASE_OUT, delay: 1.2 }}
               className="max-w-xl text-base leading-relaxed text-white/80 sm:text-lg"
@@ -241,7 +241,7 @@ export function HeroSection() {
             </motion.p>
 
             <motion.div
-              initial={{ opacity: 0, y: reduce ? 0 : 22 }}
+              initial={{ opacity: 0, y: 22 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 1, ease: EASE_OUT, delay: 1.4 }}
               className="mt-9 flex flex-col gap-3 sm:flex-row"

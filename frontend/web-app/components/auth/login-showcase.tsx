@@ -1,41 +1,80 @@
 'use client';
 
 import Link from 'next/link';
-import { motion, useReducedMotion } from 'motion/react';
-import { ArrowLeft, Building2, HandHeart, Phone, Users } from 'lucide-react';
+import { motion } from 'motion/react';
+import { ArrowLeft, Building2, HandHeart, Phone, Users, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from '@/components/landing/brand-ui';
 import { DISASTER_HOTLINE, EASE_OUT, HERO_MEDIA } from '@/components/landing/config';
 import { SplitWords } from '@/components/landing/motion-primitives';
 
-const PILLARS = [
+type Pillar = { icon: LucideIcon; label: string };
+
+const PILLARS: readonly Pillar[] = [
   { icon: Users, label: 'Communities' },
   { icon: HandHeart, label: 'Volunteers' },
   { icon: Building2, label: 'Relief organisations' },
 ] as const;
 
-/**
- * Left-hand brand panel of the login page: the same documentary still and
- * navy/orange treatment as the landing hero, with the humanitarian message.
- */
-export function LoginShowcase() {
-  const reduce = useReducedMotion();
+export type AuthShowcaseProps = {
+  eyebrow: string;
+  /** Plain first part of the heading. */
+  headingLead: string;
+  /** Last part of the heading, shown in the brand gradient. */
+  headingAccent: string;
+  description: string;
+  pillars?: readonly Pillar[];
+  image: { src: string; mobileSrc: string; position?: string; credit: string };
+};
 
+/** Content of the login page panel (unchanged from the original login design). */
+export const LOGIN_SHOWCASE: AuthShowcaseProps = {
+  eyebrow: 'Humanitarian crisis coordination',
+  headingLead: 'Together, We Make',
+  headingAccent: 'a Difference.',
+  description:
+    'Connect with communities, coordinate relief efforts, and help deliver assistance where it matters most.',
+  pillars: PILLARS,
+  image: {
+    src: HERO_MEDIA.poster,
+    mobileSrc: HERO_MEDIA.posterMobile,
+    position: '45% 60%',
+    credit: 'Image: The Independent',
+  },
+};
+
+export function LoginShowcase() {
+  return <AuthShowcase {...LOGIN_SHOWCASE} />;
+}
+
+/**
+ * Left-hand brand panel shared by the auth pages: a documentary still with the
+ * landing hero's navy/orange treatment and a humanitarian message.
+ */
+export function AuthShowcase({
+  eyebrow,
+  headingLead,
+  headingAccent,
+  description,
+  pillars = PILLARS,
+  image,
+}: AuthShowcaseProps) {
   return (
     <motion.aside
-      initial={{ clipPath: reduce ? 'inset(0 0 0 0)' : 'inset(0 100% 0 0)' }}
+      initial={{ clipPath: 'inset(0 100% 0 0)' }}
       animate={{ clipPath: 'inset(0 0% 0 0)' }}
       transition={{ duration: 1.2, ease: EASE_OUT }}
-      className="relative isolate flex min-h-[340px] flex-col justify-between overflow-hidden bg-[#14152E] p-6 text-white sm:min-h-[400px] sm:p-10 lg:sticky lg:top-0 lg:h-svh lg:min-h-0 lg:p-12 xl:p-14"
+      className="relative isolate flex min-h-[340px] motion-reduce:[clip-path:none!important] flex-col justify-between overflow-hidden bg-[#14152E] p-6 text-white sm:min-h-[400px] sm:p-10 lg:sticky lg:top-0 lg:h-svh lg:min-h-0 lg:p-12 xl:p-14"
     >
       {/* Documentary still with a slow drift */}
       <div aria-hidden className="absolute inset-0 -z-20">
         <picture>
-          <source media="(max-width: 767px)" srcSet={HERO_MEDIA.posterMobile} />
+          <source media="(max-width: 767px)" srcSet={image.mobileSrc} />
           <img
-            src={HERO_MEDIA.poster}
+            src={image.src}
             alt=""
             fetchPriority="high"
-            className="login-drift absolute inset-0 h-full w-full object-cover object-[45%_60%]"
+            className="login-drift absolute inset-0 h-full w-full object-cover"
+            style={{ objectPosition: image.position ?? '50% 50%' }}
           />
         </picture>
       </div>
@@ -76,7 +115,7 @@ export function LoginShowcase() {
       {/* Message */}
       <div className="mt-16 lg:mt-0">
         <motion.span
-          initial={{ opacity: 0, y: reduce ? 0 : 10 }}
+          initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.6 }}
           className="mb-5 inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] py-1.5 pl-2 pr-3.5 text-[11px] font-medium text-white/80 backdrop-blur-md"
@@ -85,15 +124,15 @@ export function LoginShowcase() {
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-[var(--brand-orange)]/40 motion-reduce:animate-none" />
             <span className="relative size-1.5 rounded-full bg-[var(--brand-orange)]" />
           </span>
-          Humanitarian crisis coordination
+          {eyebrow}
         </motion.span>
 
         <h1 className="max-w-[17ch] font-heading text-[clamp(2.1rem,4.4vw,4rem)] font-semibold leading-[1.02] tracking-[-0.03em]">
           <span className="sm:block">
-            <SplitWords text="Together, We Make" immediate delay={0.7} />
+            <SplitWords text={headingLead} immediate delay={0.7} />
           </span>{' '}
           <SplitWords
-            text="a Difference."
+            text={headingAccent}
             immediate
             delay={0.95}
             wordClassName={() => 'landing-gradient-text pb-[0.12em] -mb-[0.12em]'}
@@ -101,19 +140,19 @@ export function LoginShowcase() {
         </h1>
 
         <motion.p
-          initial={{ opacity: 0, y: reduce ? 0 : 16 }}
+          initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.9, ease: EASE_OUT, delay: 1.2 }}
           className="mt-5 max-w-md text-[15px] leading-relaxed text-white/75 sm:text-base"
         >
-          Connect with communities, coordinate relief efforts, and help deliver assistance where it matters most.
+          {description}
         </motion.p>
 
         <ul className="mt-8 hidden flex-wrap gap-2.5 sm:flex">
-          {PILLARS.map((p, i) => (
+          {pillars.map((p, i) => (
             <motion.li
               key={p.label}
-              initial={{ opacity: 0, y: reduce ? 0 : 12 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.7, ease: EASE_OUT, delay: 1.4 + i * 0.1 }}
               className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-white/80 backdrop-blur-md"
@@ -137,7 +176,7 @@ export function LoginShowcase() {
             <Phone className="size-3.5 text-[var(--brand-orange)]" />
             In an emergency, call <strong className="text-white">{DISASTER_HOTLINE}</strong>
           </a>
-          <span className="text-[10px] text-white/40">Image: The Independent</span>
+          <span className="text-[10px] text-white/40">{image.credit}</span>
         </motion.div>
       </div>
     </motion.aside>

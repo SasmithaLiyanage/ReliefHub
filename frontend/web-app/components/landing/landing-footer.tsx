@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { ArrowUp, ArrowUpRight, LifeBuoy, LogIn, Phone, UserPlus } from 'lucide-react';
 import { BrandLogo } from './brand-ui';
 import { COPYRIGHT_YEAR, DISASTER_HOTLINE, EASE_OUT, NAV_SECTIONS, ROUTES } from './config';
@@ -32,7 +32,10 @@ const COLUMNS = [
 
 function FooterLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Link href={href} className="group inline-flex items-center gap-1.5 text-sm text-white/60 transition-colors hover:text-white">
+    <Link
+      href={href}
+      className="group inline-flex items-center gap-1.5 text-sm text-white/60 transition-colors hover:text-white"
+    >
       <span className="relative">
         {children}
         <span className="absolute -bottom-0.5 left-0 h-px w-full origin-right scale-x-0 bg-[var(--brand-orange)] transition-transform duration-500 group-hover:origin-left group-hover:scale-x-100" />
@@ -43,10 +46,12 @@ function FooterLink({ href, children }: { href: string; children: React.ReactNod
 }
 
 export function LandingFooter() {
-  const reduce = useReducedMotion();
   return (
     <footer id="contact" className="relative scroll-mt-20 overflow-hidden bg-[#0F1026] text-white">
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent"
+      />
 
       {/* Contact band */}
       <div className="mx-auto grid max-w-[1320px] gap-10 px-5 pb-16 pt-20 sm:px-8 lg:grid-cols-12 lg:pt-28">
@@ -61,7 +66,13 @@ export function LandingFooter() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:col-span-7">
           {[
-            { icon: Phone, title: `Disaster hotline ${DISASTER_HOTLINE}`, sub: 'Immediate emergencies', href: `tel:${DISASTER_HOTLINE}`, external: true },
+            {
+              icon: Phone,
+              title: `Disaster hotline ${DISASTER_HOTLINE}`,
+              sub: 'Immediate emergencies',
+              href: `tel:${DISASTER_HOTLINE}`,
+              external: true,
+            },
             { icon: LifeBuoy, title: 'Request assistance', sub: 'Citizen portal', href: ROUTES.getHelp },
             { icon: UserPlus, title: 'Create an account', sub: 'Citizens & volunteers', href: ROUTES.getStarted },
             { icon: LogIn, title: 'Sign in', sub: 'Responders & partners', href: ROUTES.login },
@@ -83,15 +94,19 @@ export function LandingFooter() {
             return (
               <motion.div
                 key={c.title}
-                initial={{ opacity: 0, y: reduce ? 0 : 16 }}
+                initial={{ opacity: 0, y: 16 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.7, ease: EASE_OUT, delay: i * 0.07 }}
               >
                 {c.external ? (
-                  <a href={c.href} className={cls}>{inner}</a>
+                  <a href={c.href} className={cls}>
+                    {inner}
+                  </a>
                 ) : (
-                  <Link href={c.href} className={cls}>{inner}</Link>
+                  <Link href={c.href} className={cls}>
+                    {inner}
+                  </Link>
                 )}
               </motion.div>
             );
@@ -116,7 +131,10 @@ export function LandingFooter() {
                 <li key={s.id}>
                   <a
                     href={`#${s.id}`}
-                    onClick={(e) => { e.preventDefault(); scrollToSection(s.id); }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      scrollToSection(s.id);
+                    }}
                     className="group inline-flex text-sm text-white/60 transition-colors hover:text-white"
                   >
                     <span className="relative">
@@ -133,7 +151,9 @@ export function LandingFooter() {
               <h3 className="text-xs font-semibold uppercase tracking-[0.2em] text-white/40">{col.title}</h3>
               <ul className="mt-5 grid gap-3">
                 {col.links.map((l) => (
-                  <li key={l.label}><FooterLink href={l.href}>{l.label}</FooterLink></li>
+                  <li key={l.label}>
+                    <FooterLink href={l.href}>{l.label}</FooterLink>
+                  </li>
                 ))}
               </ul>
             </nav>
@@ -144,7 +164,7 @@ export function LandingFooter() {
       {/* Giant wordmark */}
       <div aria-hidden className="relative mx-auto max-w-[1400px] select-none overflow-hidden px-3">
         <motion.div
-          initial={{ y: reduce ? 0 : '40%', opacity: 0 }}
+          initial={{ y: '40%', opacity: 0 }}
           whileInView={{ y: '0%', opacity: 1 }}
           viewport={{ once: true }}
           transition={{ duration: 1.4, ease: EASE_OUT }}

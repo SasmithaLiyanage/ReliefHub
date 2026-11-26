@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import {
   ArrowUpRight,
@@ -86,7 +86,6 @@ const FEATURES: Feature[] = [
 ];
 
 function FeatureVisual({ feature }: { feature: Feature }) {
-  const reduce = useReducedMotion();
   return (
     <div className="relative grid aspect-square w-full max-w-[220px] place-items-center">
       {[0, 1, 2].map((r) => (
@@ -99,11 +98,9 @@ function FeatureVisual({ feature }: { feature: Feature }) {
           transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.1 + r * 0.08 }}
         />
       ))}
-      <motion.span
+      <span
         aria-hidden
-        className="absolute inset-[30%] rounded-full bg-[var(--brand-orange)]/30 blur-2xl"
-        animate={reduce ? undefined : { scale: [1, 1.15, 1], opacity: [0.6, 1, 0.6] }}
-        transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
+        className="landing-breathe absolute inset-[30%] rounded-full bg-[var(--brand-orange)]/30 blur-2xl"
       />
       <motion.div
         initial={{ scale: 0.6, rotate: -12, opacity: 0 }}
@@ -133,7 +130,9 @@ function FeaturePanel({ feature }: { feature: Feature }) {
           {feature.module}
         </span>
       </div>
-      <h3 className="mt-6 font-heading text-2xl font-semibold tracking-tight text-white sm:text-3xl">{feature.title}</h3>
+      <h3 className="mt-6 font-heading text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+        {feature.title}
+      </h3>
       <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-white/65">{feature.body}</p>
       <ul className="mt-6 grid gap-2.5">
         {feature.points.map((p, i) => (
@@ -167,7 +166,6 @@ function FeaturePanel({ feature }: { feature: Feature }) {
 
 export function FeaturesSection() {
   const [active, setActive] = useState(0);
-  const reduce = useReducedMotion();
   const current = FEATURES[active];
 
   return (
@@ -189,7 +187,7 @@ export function FeaturesSection() {
               return (
                 <motion.div
                   key={f.title}
-                  initial={{ opacity: 0, y: reduce ? 0 : 20 }}
+                  initial={{ opacity: 0, y: 20 }}
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.5 }}
                   transition={{ duration: 0.7, ease: EASE_OUT, delay: i * 0.06 }}
@@ -218,7 +216,7 @@ export function FeaturesSection() {
                         'grid size-11 shrink-0 place-items-center rounded-xl transition-all duration-500',
                         on
                           ? 'brand-gradient text-white shadow-[0_10px_30px_-10px_rgba(229,32,32,0.7)]'
-                          : 'bg-[var(--surface)] text-[var(--navy)]/60 group-hover:text-[var(--brand-orange)]'
+                          : 'bg-[var(--surface)] text-[var(--navy)]/60 group-hover:text-[var(--brand-orange)]',
                       )}
                     >
                       <f.icon className={cn('size-5 transition-transform duration-500', on && 'scale-110')} />
@@ -227,14 +225,16 @@ export function FeaturesSection() {
                       <span
                         className={cn(
                           'block font-heading text-lg font-semibold tracking-tight transition-colors duration-300 sm:text-xl',
-                          on ? 'text-[var(--navy)]' : 'text-[var(--navy)]/55 group-hover:text-[var(--navy)]'
+                          on ? 'text-[var(--navy)]' : 'text-[var(--navy)]/55 group-hover:text-[var(--navy)]',
                         )}
                       >
                         {f.title}
                       </span>
                       <span className="mt-0.5 block text-sm text-[var(--muted-text)]">{f.short}</span>
                     </span>
-                    <span className="font-heading text-xs font-medium tabular-nums text-[var(--muted-text)]/70">0{i + 1}</span>
+                    <span className="font-heading text-xs font-medium tabular-nums text-[var(--muted-text)]/70">
+                      0{i + 1}
+                    </span>
                   </button>
 
                   {/* Mobile inline panel */}
@@ -267,7 +267,10 @@ export function FeaturesSection() {
               className="sticky top-28 min-h-[560px] overflow-hidden rounded-[32px] bg-[#14152E] p-10 shadow-[0_40px_80px_-40px_rgba(34,35,74,0.6)]"
             >
               <div aria-hidden className="landing-grid pointer-events-none absolute inset-0 opacity-[0.08]" />
-              <div aria-hidden className="landing-aurora pointer-events-none absolute -right-32 -top-32 size-96 rounded-full bg-[var(--brand-orange)]/25 blur-[100px]" />
+              <div
+                aria-hidden
+                className="landing-aurora pointer-events-none absolute -right-32 -top-32 size-96 rounded-full bg-[var(--brand-orange)]/25 blur-[100px]"
+              />
               <div className="relative h-full">
                 <AnimatePresence mode="wait">
                   <FeaturePanel key={current.title} feature={current} />

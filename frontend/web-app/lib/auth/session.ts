@@ -1,24 +1,52 @@
 // ============================================================
-// ReliefHub — Authentication Session Client
-// Connects to Next.js route handlers (/api/auth/*) with httpOnly cookies
+// ReliefHub — Real authentication against the ASP.NET API
+// POST {API_BASE}/auth/register → 201 AuthResponse (new Citizen account, signed in)
+// POST {API_BASE}/auth/login   → AuthResponse (JWT + refresh token)
+// POST {API_BASE}/auth/logout  → revokes the refresh token
+// See backend/ReliefHub.Api/Controllers/AuthController.cs
 // ============================================================
 
+import { API_BASE } from '@/lib/api';
 import type { User, UserRole } from '@/types';
+
+/** Shape returned by the backend (`AuthResponse` / `UserDto`, camelCase JSON). */
+interface ApiUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string; // e.g. "EmergencyCoordinator"
+  isActive: boolean;
+}
+interface ApiAuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  expiresAtUtc: string;
+  user: ApiUser;
+}
+
+/** Storage keys – `auth_token` is the key the API client (`lib/api`) already reads. */
+const KEYS = {
+  access: 'auth_token',
+  refresh: 'auth_refresh_token',
+  expires: 'auth_expires_at',
+  user: 'auth_user',
+} as const;
+
+export type AuthField = 'email' | 'password' | 'fullName';
 
 export class AuthError extends Error {
   constructor(
     message: string,
     public readonly status: number | null,
-    public readonly fieldErrors: Partial<Record<'email' | 'password', string>> = {},
+    public readonly fieldErrors: Partial<Record<AuthField, string>> = {},
   ) {
     super(message);
     this.name = 'AuthError';
   }
 }
 
-/** "EmergencyCoordinator" → "emergency_coordinator" */
-export function mapApiRole(role?: string): UserRole | null {
-  if (!role) return null;
+/** "EmergencyCoordinator" → "emergency_coordinator" (backend enum → frontend role id). */
+export function mapApiRole(role: string): UserRole | null {
   const id = role.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
   const known: UserRole[] = [
     'citizen',
@@ -34,34 +62,81 @@ export function mapApiRole(role?: string): UserRole | null {
   return (known as string[]).includes(id) ? (id as UserRole) : null;
 }
 
-const STORAGE_KEY = 'reliefhub_user';
+function toUser(u: ApiUser): User {
+  const role = mapApiRole(u.role);
+  if (!role) throw new AuthError('Your account role is not supported by this app yet.', null);
+  return {
+    id: u.id,
+    email: u.email,
+    name: u.fullName,
+    role,
+    isActive: u.isActive,
+    createdAt: new Date().toISOString(),
+  };
+}
 
-export function readStoredUser(): User | null {
-  if (typeof window === 'undefined') return null;
+/** Turns the API's ProblemDetails / validation responses into a readable message. */
+async function readError(res: Response, action: 'login' | 'register' = 'login'): Promise<AuthError> {
+  let detail: string | undefined;
+  const fieldErrors: AuthError['fieldErrors'] = {};
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? sessionStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as User) : null;
+    const body = await res.json();
+    detail = body?.detail;
+    // ASP.NET model validation: { errors: { Email: ["..."], Password: ["..."] } }
+    if (body?.errors && typeof body.errors === 'object') {
+      for (const [key, msgs] of Object.entries(body.errors as Record<string, string[]>)) {
+        const k = key.toLowerCase();
+        if (k === 'email' || k === 'password') fieldErrors[k] = msgs?.[0];
+        else if (k === 'fullname') fieldErrors.fullName = msgs?.[0];
+      }
+    }
   } catch {
-    return null;
+    /* non-JSON body */
+  }
+
+  switch (res.status) {
+    case 400:
+      return new AuthError(detail ?? 'Please check the highlighted fields.', 400, fieldErrors);
+    case 401:
+      return new AuthError('Incorrect email or password. Please try again.', 401);
+    case 409:
+      return new AuthError(detail ?? 'An account with this email already exists.', 409, {
+        email: 'This email is already registered.',
+      });
+    case 403:
+      return new AuthError(detail ?? 'This account has been deactivated. Contact your administrator.', 403);
+    case 423:
+      return new AuthError(
+        'Too many failed attempts. Your account is temporarily locked; please try again in 15 minutes.',
+        423,
+      );
+    case 429:
+      return new AuthError(
+        action === 'register'
+          ? 'Too many sign-up attempts from this device. Please wait a minute and try again.'
+          : 'Too many sign-in attempts from this device. Please wait a minute and try again.',
+        429
+      );
+    default:
+      return new AuthError(detail ?? 'Something went wrong on our side. Please try again shortly.', res.status);
   }
 }
 
-export function saveStoredUser(user: User | null, remember = true) {
-  if (typeof window === 'undefined') return;
-  if (!user) {
-    localStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(STORAGE_KEY);
-  } else {
-    const s = remember ? localStorage : sessionStorage;
-    s.setItem(STORAGE_KEY, JSON.stringify(user));
+function store(remember: boolean): Storage {
+  return remember ? window.localStorage : window.sessionStorage;
+}
+
+function clearAll() {
+  for (const s of [window.localStorage, window.sessionStorage]) {
+    Object.values(KEYS).forEach((k) => s.removeItem(k));
   }
 }
 
-/** Authenticate via /api/auth/login Next route handler */
-export async function loginWithPassword(email: string, password: string, remember = true): Promise<User> {
+/** Calls the real login endpoint and persists the session. Throws `AuthError` on failure. */
+export async function loginWithPassword(email: string, password: string, remember: boolean): Promise<User> {
   let res: Response;
   try {
-    res = await fetch('/api/auth/login', {
+    res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.trim(), password }),
@@ -69,52 +144,67 @@ export async function loginWithPassword(email: string, password: string, remembe
   } catch {
     throw new AuthError("We couldn't reach the ReliefHub server. Check your connection and try again.", null);
   }
+  if (!res.ok) throw await readError(res);
 
-  const data = await res.json().catch(() => null);
+  return persist((await res.json()) as ApiAuthResponse, remember);
+}
 
-  if (!res.ok) {
-    const detail = data?.detail || data?.title;
-    const fieldErrors: Record<string, string> = {};
-    if (data?.errors && typeof data.errors === 'object') {
-      for (const [key, msgs] of Object.entries(data.errors as Record<string, string[]>)) {
-        const k = key.toLowerCase();
-        if (k === 'email' || k === 'password') fieldErrors[k] = msgs?.[0];
-      }
-    }
-    if (res.status === 401) {
-      throw new AuthError('Incorrect email or password. Please try again.', 401);
-    }
-    throw new AuthError(detail || 'Authentication failed', res.status, fieldErrors);
-  }
-
-  const user = data.user as User;
-  saveStoredUser(user, remember);
+/** Saves tokens + profile (never the password) and returns the app user. */
+function persist(data: ApiAuthResponse, remember: boolean): User {
+  const user = toUser(data.user);
+  clearAll();
+  const s = store(remember);
+  s.setItem(KEYS.access, data.accessToken);
+  s.setItem(KEYS.refresh, data.refreshToken);
+  s.setItem(KEYS.expires, data.expiresAtUtc);
+  s.setItem(KEYS.user, JSON.stringify(user));
   return user;
 }
 
-/** Check current session against /api/auth/me */
-export async function fetchCurrentUser(): Promise<User | null> {
+/**
+ * Creates a public account via `POST /auth/register`. The backend only accepts
+ * `fullName`, `email` and `password`, always assigns the Citizen role, and
+ * signs the new user in (returns tokens). Throws `AuthError` on failure.
+ */
+export async function registerAccount(fullName: string, email: string, password: string): Promise<User> {
+  let res: Response;
   try {
-    const res = await fetch('/api/auth/me');
-    if (!res.ok) {
-      saveStoredUser(null);
-      return null;
-    }
-    const data = await res.json();
-    const user = data.user as User;
-    saveStoredUser(user, true);
-    return user;
+    res = await fetch(`${API_BASE}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fullName: fullName.trim(), email: email.trim(), password }),
+    });
   } catch {
-    return readStoredUser();
+    throw new AuthError("We couldn't reach the ReliefHub server. Check your connection and try again.", null);
+  }
+  if (!res.ok) throw await readError(res, 'register');
+  return persist((await res.json()) as ApiAuthResponse, true);
+}
+
+/** Returns the signed-in user saved by a previous login, if any. */
+export function readStoredUser(): User | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(KEYS.user) ?? sessionStorage.getItem(KEYS.user);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
   }
 }
 
-/** Log out and clear cookies + storage */
+/** Revokes the refresh token on the server (best effort) and clears the local session. */
 export async function endSession(): Promise<void> {
-  saveStoredUser(null);
+  if (typeof window === 'undefined') return;
+  const refresh = localStorage.getItem(KEYS.refresh) ?? sessionStorage.getItem(KEYS.refresh);
+  clearAll();
+  if (!refresh) return;
   try {
-    await fetch('/api/auth/logout', { method: 'POST' });
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: refresh }),
+    });
   } catch {
-    // Ignore error
+    /* offline – local session is already cleared */
   }
 }
