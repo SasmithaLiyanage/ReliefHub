@@ -623,6 +623,101 @@ public static class DbSeeder
                 new RouteCache { OriginLatitude = 6.9632m, OriginLongitude = 79.8783m, DestinationLatitude = 6.9320m, DestinationLongitude = 79.8947m, DistanceKm = 4.80m, DurationMinutes = 12, Provider = "osrm", CachedAtUtc = now, ExpiresAtUtc = now.AddHours(24) });
             await db.SaveChangesAsync();
         }
+
+        // Module E demo seed data: donation allocations, expenditures, emergency announcements,
+        // multilingual templates (en/si/ta), and historical KPI snapshots.
+        if (!await db.DonationAllocations.AnyAsync())
+        {
+            var monetaryDonations = await db.Donations
+                .Where(d => d.Type == DonationType.Monetary && d.Amount != null)
+                .OrderBy(d => d.CreatedAtUtc)
+                .ToListAsync();
+
+            if (monetaryDonations.Count > 0)
+            {
+                db.DonationAllocations.AddRange(
+                    new DonationAllocation
+                    {
+                        DonationId = monetaryDonations[0].Id,
+                        CrisisEventId = flood.Id,
+                        Amount = Math.Min(monetaryDonations[0].Amount!.Value, 25000m),
+                        Purpose = "Dry rations and drinking water packs for Kelaniya families",
+                        ApprovedByUserId = donorOfficer.Id,
+                        AllocatedAtUtc = now.AddDays(-6)
+                    },
+                    new DonationAllocation
+                    {
+                        DonationId = monetaryDonations[Math.Min(1, monetaryDonations.Count - 1)].Id,
+                        CrisisEventId = landslide.Id,
+                        Amount = Math.Min(monetaryDonations[Math.Min(1, monetaryDonations.Count - 1)].Amount!.Value, 30000m),
+                        Purpose = "Emergency temporary shelter and blankets in Badulla",
+                        ApprovedByUserId = donorOfficer.Id,
+                        AllocatedAtUtc = now.AddDays(-3)
+                    });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        if (!await db.Expenditures.AnyAsync())
+        {
+            db.Expenditures.AddRange(
+                new Expenditure { CampaignId = campaigns[0].Id, Amount = 18500m, Description = "Purchased bottled water and dry food parcels", Category = "Direct Household Aid", SpentAtUtc = now.AddDays(-4), RecordedByUserId = donorOfficer.Id },
+                new Expenditure { CampaignId = campaigns[0].Id, Amount = 6500m, Description = "Rescue boat fuel and logistics dispatch in Kelaniya", Category = "Rescue Logistics", SpentAtUtc = now.AddDays(-2), RecordedByUserId = donorOfficer.Id },
+                new Expenditure { CampaignId = campaigns[1].Id, Amount = 14000m, Description = "Thermal blankets and hygiene kits for Badulla relief centre", Category = "Shelter Supplies", SpentAtUtc = now.AddDays(-1), RecordedByUserId = donorOfficer.Id });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.EmergencyAnnouncements.AnyAsync())
+        {
+            db.EmergencyAnnouncements.AddRange(
+                new EmergencyAnnouncement
+                {
+                    CrisisEventId = flood.Id,
+                    OperationalAreaId = floodAreas[0].Id,
+                    Title = "Kelani River Flood Advisory - Kelaniya & Kolonnawa",
+                    Message = "Water levels remain elevated along the lower Kelani River basin. Households in low-lying zones should relocate to Kelaniya Divisional Relief Centre or Kolonnawa Public Hall.",
+                    Languages = "en,si,ta",
+                    Severity = Severity.Critical,
+                    CreatedByUserId = coordinator.Id,
+                    ApprovedByUserId = coordinator.Id,
+                    PublishedAtUtc = now.AddHours(-18)
+                },
+                new EmergencyAnnouncement
+                {
+                    CrisisEventId = landslide.Id,
+                    OperationalAreaId = landslideAreas[0].Id,
+                    Title = "Passara Slope Stability Watch",
+                    Message = "Avoid steep hillside roads in Passara and Hali-Ela during heavy rainfall. Report ground cracks to 117 immediately.",
+                    Languages = "en,si,ta",
+                    Severity = Severity.High,
+                    CreatedByUserId = admin.Id
+                });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.CommunicationTemplates.AnyAsync(t => t.Name == "request.status_changed" && t.Language == "ta"))
+        {
+            db.CommunicationTemplates.AddRange(
+                new CommunicationTemplate { Name = "request.status_changed", Type = CommunicationType.Sms, Subject = "Request {referenceNumber} Updated", Body = "Your request {referenceNumber} changed from {fromStatus} to {toStatus}. {note}", Language = "en", VariablesJson = "[\"referenceNumber\",\"fromStatus\",\"toStatus\",\"note\"]" },
+                new CommunicationTemplate { Name = "request.status_changed", Type = CommunicationType.Sms, Subject = "ආධාර ඉල්ලීම {referenceNumber} යාවත්කාලීන විය", Body = "ඔබගේ ඉල්ලීම ({referenceNumber}) {fromStatus} සිට {toStatus} දක්වා වෙනස් විය.", Language = "si", VariablesJson = "[\"referenceNumber\",\"fromStatus\",\"toStatus\"]" },
+                new CommunicationTemplate { Name = "request.status_changed", Type = CommunicationType.Sms, Subject = "கோரிக்கை {referenceNumber} புதுப்பிக்கப்பட்டது", Body = "உங்கள் உதவி கோரிக்கை ({referenceNumber}) {toStatus} நிலைக்கு மாற்றப்பட்டது.", Language = "ta", VariablesJson = "[\"referenceNumber\",\"toStatus\"]" });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.KpiSnapshots.AnyAsync())
+        {
+            for (var h = 23; h >= 0; h -= 3)
+            {
+                var ts = now.AddHours(-h);
+                db.KpiSnapshots.AddRange(
+                    new KpiSnapshot { CapturedAtUtc = ts, CrisisEventId = null, MetricName = "open_cases", Value = 40 + (h % 5) },
+                    new KpiSnapshot { CapturedAtUtc = ts, CrisisEventId = null, MetricName = "avg_response_time_hrs", Value = 3.2m + ((h % 4) * 0.25m) },
+                    new KpiSnapshot { CapturedAtUtc = ts, CrisisEventId = null, MetricName = "resource_utilisation", Value = 68m + (h % 7) },
+                    new KpiSnapshot { CapturedAtUtc = ts, CrisisEventId = null, MetricName = "shelter_occupancy_rate", Value = 64m + (h % 6) },
+                    new KpiSnapshot { CapturedAtUtc = ts, CrisisEventId = null, MetricName = "ai_override_rate", Value = 16m + (h % 4) });
+            }
+            await db.SaveChangesAsync();
+        }
     }
 
     private static RequestStatus[] StatusPath(RequestStatus status) => status switch

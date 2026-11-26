@@ -44,6 +44,35 @@ public static class DependencyInjection
         .AddPolicyHandler(GetCircuitBreakerPolicy())
         .AddPolicyHandler(Policy.TimeoutAsync<HttpResponseMessage>(TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds))));
 
+        // Module E: Donations, Notifications (Channels, Payment Gateway), Analytics & Admin
+        services.AddScoped<IDonorRepository, DonorRepository>();
+        services.AddScoped<ICampaignRepository, CampaignRepository>();
+        services.AddScoped<IDonationRepository, DonationRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.AddScoped<IAnnouncementRepository, AnnouncementRepository>();
+        services.AddScoped<ICommunicationRepository, CommunicationRepository>();
+        services.AddScoped<IAnalyticsRepository, AnalyticsRepository>();
+        services.AddScoped<IAdminRepository, AdminRepository>();
+
+        services.AddScoped<IPaymentGateway, SandboxPaymentGateway>();
+
+        services.Configure<NotificationOptions>(config.GetSection("Notifications"));
+        services.AddHttpClient<EmailNotificationChannel>();
+        services.AddHttpClient<SmsNotificationChannel>();
+        services.AddScoped<INotificationChannel>(sp => sp.GetRequiredService<EmailNotificationChannel>());
+        services.AddScoped<INotificationChannel>(sp => sp.GetRequiredService<SmsNotificationChannel>());
+        services.AddScoped<INotificationChannel, InAppNotificationChannel>();
+        services.AddScoped<INotificationChannel, PushNotificationChannel>();
+
+        // AI Provider (Strategy/Fallback) for optional multilingual translation and SitRep generation
+        services.AddHttpClient<LlmAiProvider>();
+        services.AddSingleton<RuleBasedAiProvider>();
+        services.AddScoped<IAiProvider, CompositeAiProvider>();
+
+        // Background workers for hourly KPI snapshots and notification outbox/retry dispatch
+        services.AddHostedService<KpiSnapshotHostedService>();
+        services.AddHostedService<NotificationWorkerHostedService>();
+
         return services;
     }
 

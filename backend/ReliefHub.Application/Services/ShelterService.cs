@@ -706,7 +706,7 @@ public class ShelterService : IShelterService
                 ip: ip, ct: innerCt);
 
             await _events.PublishAsync(
-                new AiRecommendationCreatedEvent(
+                new Events.AiRecommendationCreatedEvent(
                     recommendation.Id,
                     recommendation.Type,
                     recommendation.RequestId,

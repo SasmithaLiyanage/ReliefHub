@@ -25,4 +25,11 @@ public class OutboxService : IOutbox
             OccurredAtUtc = DateTime.UtcNow
         }, ct);
     }
+
+    public Task EnqueueAsync<T>(string type, T payload, string? idempotencyKey = null, CancellationToken ct = default) where T : class
+    {
+        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var key = string.IsNullOrWhiteSpace(idempotencyKey) ? $"{type}:{Guid.NewGuid():N}" : idempotencyKey;
+        return EnqueueAsync(type, json, key, ct);
+    }
 }

@@ -31,6 +31,11 @@ public static class Policies
     public const string ManageRequests = "ManageRequests";
     public const string AuthenticatedUser = "AuthenticatedUser";
     public const string RecommendShelters = "RecommendShelters";
+    public const string ViewDonations = "ViewDonations";
+    public const string StaffUser = "StaffUser";
+    public const string ManageCrises = "ManageCrises";
+    public const string AdminAccess = "AdminAccess";
+    public const string ManageCommunications = "ManageCommunications";
 
     public static void Register(Microsoft.AspNetCore.Authorization.AuthorizationOptions o)
     {
@@ -47,5 +52,13 @@ public static class Policies
         o.AddPolicy(ManageRequests, p => p.RequireRole(Roles.CaseManager, Roles.EmergencyCoordinator));
         o.AddPolicy(AuthenticatedUser, p => p.RequireAuthenticatedUser());
         o.AddPolicy(RecommendShelters, p => p.RequireRole(Roles.ShelterAdmin, Roles.CaseManager, Roles.EmergencyCoordinator));
+        o.AddPolicy(ViewDonations, p => p.RequireRole(Roles.DonorOfficer, Roles.SystemAdmin));
+        o.AddPolicy(StaffUser, p => p.RequireRole(
+            Roles.EmergencyCoordinator, Roles.CaseManager, Roles.ResourceManager,
+            Roles.ShelterAdmin, Roles.VolunteerCoordinator, Roles.DonorOfficer,
+            Roles.PartnerOfficer, Roles.SystemAdmin));
+        o.AddPolicy(ManageCrises, p => p.RequireRole(Roles.EmergencyCoordinator, Roles.SystemAdmin));
+        o.AddPolicy(AdminAccess, p => p.RequireRole(Roles.SystemAdmin, Roles.EmergencyCoordinator));
+        o.AddPolicy(ManageCommunications, p => p.RequireRole(Roles.EmergencyCoordinator, Roles.SystemAdmin));
     }
 }

@@ -6,19 +6,6 @@ using ReliefHub.Infrastructure.Persistence;
 
 namespace ReliefHub.Infrastructure.Repositories;
 
-/// <summary>Repository pattern: EF Core implementation of <see cref="IAiRecommendationRepository"/>.</summary>
-public class AiRecommendationRepository : IAiRecommendationRepository
-{
-    private readonly AppDbContext _db;
-    public AiRecommendationRepository(AppDbContext db) => _db = db;
-
-    public Task<AiRecommendation?> GetByIdAsync(Guid id, CancellationToken ct = default)
-        => _db.AiRecommendations.FirstOrDefaultAsync(r => r.Id == id, ct);
-
-    public async Task AddAsync(AiRecommendation recommendation, CancellationToken ct = default)
-        => await _db.AiRecommendations.AddAsync(recommendation, ct);
-}
-
 /// <summary>Repository pattern: EF Core implementation of <see cref="IModuleDContextRepository"/>.</summary>
 public class ModuleDContextRepository : IModuleDContextRepository
 {
