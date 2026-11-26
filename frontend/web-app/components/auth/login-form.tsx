@@ -3,40 +3,39 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion, type Variants } from 'motion/react';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  AlertCircle,
-  ArrowRight,
-  Check,
   ChevronDown,
   ClipboardCheck,
-  Eye,
-  EyeOff,
   HeartHandshake,
-  Loader2,
   Lock,
   Mail,
   Package,
   Satellite,
   ShieldCheck,
   User as UserIcon,
-  Home,
-  Coins,
-  Building2,
   type LucideIcon,
 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { AuthError, useAuth } from '@/lib/auth';
-import { DEMO_CREDENTIALS, ROLE_HOME_ROUTE } from '@/lib/roles';
 import { cn } from '@/lib/utils';
 import type { UserRole } from '@/types';
 import { EASE_OUT } from '@/components/landing/config';
+import {
+  EMAIL_RE,
+  Field,
+  FormAlert,
+  homeFor,
+  inputClass,
+  PasswordToggle,
+  redirectTarget,
+  SubmitButton,
+  type SubmitStatus,
+} from './auth-ui';
 
 /* ─── Helpers ───────────────────────────────────────────────────────────── */
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 type Fields = { email: string; password: string };
 type FieldErrors = Partial<Record<keyof Fields, string>>;
@@ -50,92 +49,14 @@ function validate(values: Fields): FieldErrors {
   return errors;
 }
 
-/** Home route for each role after login */
-function homeFor(role: UserRole) {
-  return ROLE_HOME_ROUTE[role] || '/dashboard';
-}
-
-/** Honour `?redirect=/path` from protected pages – same-origin paths only. */
-function redirectTarget(): string | null {
-  if (typeof window === 'undefined') return null;
-  const r = new URLSearchParams(window.location.search).get('redirect');
-  return r && r.startsWith('/') && !r.startsWith('//') ? r : null;
-}
-
-/* ─── Field ─────────────────────────────────────────────────────────────── */
-
-function Field({
-  id,
-  label,
-  error,
-  hint,
-  icon: Icon,
-  children,
-  trailing,
-}: {
-  id: string;
-  label: ReactNode;
-  error?: string;
-  hint?: ReactNode;
-  icon: LucideIcon;
-  children: ReactNode;
-  trailing?: ReactNode;
-}) {
-  return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-[var(--navy)]">
-          {label}
-        </label>
-        {hint}
-      </div>
-      <div className="group/field relative">
-        <Icon
-          aria-hidden
-          className={cn(
-            'pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 transition-colors duration-300',
-            error ? 'text-destructive' : 'text-[var(--muted-text)] group-focus-within/field:text-[var(--brand-orange)]',
-          )}
-        />
-        {children}
-        {trailing}
-      </div>
-      <AnimatePresence initial={false}>
-        {error && (
-          <motion.p
-            id={`${id}-error`}
-            role="alert"
-            initial={{ opacity: 0, height: 0, y: -4 }}
-            animate={{ opacity: 1, height: 'auto', y: 0 }}
-            exit={{ opacity: 0, height: 0, y: -4 }}
-            transition={{ duration: 0.25, ease: EASE_OUT }}
-            className="overflow-hidden"
-          >
-            <span className="mt-2 flex items-start gap-1.5 text-[13px] text-destructive">
-              <AlertCircle className="mt-px size-3.5 shrink-0" />
-              {error}
-            </span>
-          </motion.p>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-const inputClass =
-  'h-12 rounded-xl border-[var(--border-brand)] bg-[var(--surface)] pl-11 text-[15px] text-[var(--navy)] shadow-none transition-[background-color,border-color,box-shadow] duration-300 placeholder:text-[var(--muted-text)]/70 hover:border-[var(--navy)]/25 focus-visible:border-[var(--brand-orange)] focus-visible:bg-white focus-visible:ring-4 focus-visible:ring-[var(--brand-orange)]/12 disabled:opacity-60 md:text-[15px]';
-
-/* ─── Seeded Demo Roles ─────────────────────────────────────────────────── */
+/* ─── Demo workspaces (kept from the previous login page) ───────────────── */
 
 const DEMO_ROLES: { role: UserRole; title: string; icon: LucideIcon }[] = [
   { role: 'emergency_coordinator', title: 'Emergency Coordinator', icon: Satellite },
   { role: 'citizen', title: 'Citizen', icon: UserIcon },
   { role: 'case_manager', title: 'Case Manager', icon: ClipboardCheck },
   { role: 'resource_manager', title: 'Logistics Manager', icon: Package },
-  { role: 'shelter_admin', title: 'Shelter Administrator', icon: Home },
   { role: 'volunteer_coordinator', title: 'Volunteer Coordinator', icon: HeartHandshake },
-  { role: 'donor_officer', title: 'Donor Officer', icon: Coins },
-  { role: 'partner_officer', title: 'Partner Officer', icon: Building2 },
   { role: 'system_admin', title: 'System Admin', icon: ShieldCheck },
 ];
 
@@ -148,7 +69,7 @@ const container: Variants = {
 
 export function LoginForm() {
   const router = useRouter();
-  const { signIn } = useAuth();
+  const { signIn, login } = useAuth();
   const reduce = useReducedMotion();
   const shake = useAnimationControls();
   const uid = useId();
@@ -164,7 +85,7 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [remember, setRemember] = useState(true);
-  const [status, setStatus] = useState<'idle' | 'submitting' | 'success'>('idle');
+  const [status, setStatus] = useState<SubmitStatus>('idle');
   const [demoOpen, setDemoOpen] = useState(false);
 
   const busy = status !== 'idle';
@@ -179,7 +100,7 @@ export function LoginForm() {
   }, [status]);
 
   const item: Variants = {
-    hidden: { opacity: 0, y: reduce ? 0 : 16 },
+    hidden: { opacity: 0, y: 16 },
     show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: EASE_OUT } },
   };
 
@@ -187,6 +108,7 @@ export function LoginForm() {
     const next = { ...values, [key]: e.target.value };
     setValues(next);
     if (formError) setFormError(null);
+    // Re-validate live only after the field has been visited.
     if (touched[key]) setErrors((prev) => ({ ...prev, [key]: validate(next)[key] }));
   };
 
@@ -199,11 +121,23 @@ export function LoginForm() {
     if (!reduce) shake.start({ x: [0, -8, 8, -5, 5, 0], transition: { duration: 0.45 } });
   };
 
-  const executeSignIn = async (email: string, pass: string) => {
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+
+    const found = validate(values);
+    setErrors(found);
+    setTouched({ email: true, password: true });
+    if (found.email || found.password) {
+      (found.email ? emailRef : passwordRef).current?.focus();
+      fail();
+      return;
+    }
+
     setFormError(null);
     setStatus('submitting');
     try {
-      const user = await signIn(email, pass, { remember });
+      const user = await signIn(values.email, values.password, { remember });
       setStatus('success');
       toast.success(`Welcome back, ${user.name.split(' ')[0]}!`);
       const dest = redirectTarget() ?? homeFor(user.role);
@@ -220,37 +154,15 @@ export function LoginForm() {
           pendingFocus.current = emailRef.current;
         }
       } else {
-        setFormError('Something went wrong. Please check your credentials and try again.');
+        setFormError('Something went wrong. Please try again.');
       }
       fail();
     }
   };
 
-  const onSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy) return;
-
-    const found = validate(values);
-    setErrors(found);
-    setTouched({ email: true, password: true });
-    if (found.email || found.password) {
-      (found.email ? emailRef : passwordRef).current?.focus();
-      fail();
-      return;
-    }
-
-    await executeSignIn(values.email, values.password);
-  };
-
-  /** Fill demo credentials and submit normally */
-  const selectDemoRole = async (role: UserRole) => {
-    if (busy) return;
-    const creds = DEMO_CREDENTIALS[role];
-    if (!creds) return;
-    setValues({ email: creds.email, password: creds.password });
-    setErrors({});
-    setTouched({ email: true, password: true });
-    await executeSignIn(creds.email, creds.password);
+  const openDemo = (role: UserRole) => {
+    login(role);
+    router.push(homeFor(role));
   };
 
   return (
@@ -264,25 +176,7 @@ export function LoginForm() {
 
       <motion.div animate={shake}>
         <form onSubmit={onSubmit} noValidate aria-busy={busy} className="mt-8 space-y-5">
-          <AnimatePresence initial={false}>
-            {formError && (
-              <motion.div
-                key="form-error"
-                role="alert"
-                aria-live="assertive"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.3, ease: EASE_OUT }}
-                className="overflow-hidden"
-              >
-                <div className="flex items-start gap-3 rounded-xl border border-destructive/25 bg-destructive/[0.06] px-4 py-3 text-sm text-destructive">
-                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  <span>{formError}</span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <FormAlert message={formError} />
 
           <motion.div variants={item}>
             <Field id={ids.email} label="Email address" error={errors.email} icon={Mail}>
@@ -315,27 +209,12 @@ export function LoginForm() {
               error={errors.password}
               icon={Lock}
               trailing={
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((s) => !s)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
-                  aria-controls={ids.password}
+                <PasswordToggle
+                  shown={showPassword}
+                  onToggle={() => setShowPassword((v) => !v)}
+                  controls={ids.password}
                   disabled={busy}
-                  className="absolute right-1.5 top-1/2 grid size-9 -translate-y-1/2 place-items-center rounded-lg text-[var(--muted-text)] transition-colors hover:bg-[var(--navy)]/[0.05] hover:text-[var(--navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/40"
-                >
-                  <AnimatePresence initial={false} mode="wait">
-                    <motion.span
-                      key={showPassword ? 'hide' : 'show'}
-                      initial={{ opacity: 0, scale: 0.7 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.7 }}
-                      transition={{ duration: 0.15 }}
-                    >
-                      {showPassword ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
-                    </motion.span>
-                  </AnimatePresence>
-                </button>
+                />
               }
             >
               <Input
@@ -402,58 +281,7 @@ export function LoginForm() {
           </motion.div>
 
           <motion.div variants={item} className="pt-1">
-            <button
-              type="submit"
-              disabled={busy}
-              className={cn(
-                'group/btn relative isolate flex h-12 w-full items-center justify-center gap-2 overflow-hidden rounded-xl text-[15px] font-semibold text-white',
-                'brand-gradient shadow-[0_14px_34px_-14px_rgba(229,32,32,0.7)] transition-[transform,box-shadow,opacity] duration-300',
-                'hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-12px_rgba(226,98,14,0.75)] active:translate-y-0 active:scale-[0.985]',
-                'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-orange)]/30',
-                'disabled:cursor-not-allowed disabled:hover:translate-y-0',
-                status === 'submitting' && 'opacity-90',
-              )}
-            >
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/35 to-transparent opacity-0 transition-all duration-700 group-hover/btn:left-[120%] group-hover/btn:opacity-100"
-              />
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.span
-                  key={status}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  transition={{ duration: 0.2 }}
-                  className="relative flex items-center gap-2"
-                >
-                  {status === 'submitting' && (
-                    <>
-                      <Loader2 className="size-[18px] animate-spin" aria-hidden />
-                      Signing in…
-                    </>
-                  )}
-                  {status === 'success' && (
-                    <>
-                      <Check className="size-[18px]" aria-hidden />
-                      Signed in
-                    </>
-                  )}
-                  {status === 'idle' && (
-                    <>
-                      Login
-                      <ArrowRight
-                        className="size-[18px] transition-transform duration-300 group-hover/btn:translate-x-1"
-                        aria-hidden
-                      />
-                    </>
-                  )}
-                </motion.span>
-              </AnimatePresence>
-            </button>
-            <p className="sr-only" aria-live="polite">
-              {status === 'submitting' ? 'Signing in' : status === 'success' ? 'Signed in, redirecting' : ''}
-            </p>
+            <SubmitButton status={status} labels={{ idle: 'Login', submitting: 'Signing in…', success: 'Signed in' }} />
           </motion.div>
         </form>
       </motion.div>
@@ -478,9 +306,9 @@ export function LoginForm() {
           className="group flex w-full items-center justify-between rounded-lg text-left text-sm font-medium text-[var(--navy)]/70 transition-colors hover:text-[var(--navy)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/40"
         >
           <span>
-            Explore with demo accounts
+            Explore a demo workspace
             <span className="mt-0.5 block text-xs font-normal text-[var(--muted-text)] sm:ml-2 sm:mt-0 sm:inline">
-              password: Demo@12345
+              sample data, no account needed
             </span>
           </span>
           <ChevronDown className={cn('size-4 transition-transform duration-300', demoOpen && 'rotate-180')} />
@@ -495,21 +323,20 @@ export function LoginForm() {
               transition={{ duration: 0.35, ease: EASE_OUT }}
               className="overflow-hidden"
             >
-              <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-4">
+              <ul className="grid grid-cols-2 gap-2 pt-4">
                 {DEMO_ROLES.map((r, i) => (
                   <motion.li
                     key={r.role}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.3, delay: i * 0.03 }}
+                    transition={{ duration: 0.3, delay: i * 0.04 }}
                   >
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => selectDemoRole(r.role)}
-                      className="group/demo flex w-full items-center gap-2 rounded-xl border border-[var(--border-brand)] px-2.5 py-2 text-left text-[12px] font-medium text-[var(--navy)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[var(--brand-orange)]/40 hover:bg-[var(--brand-orange)]/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/40 disabled:opacity-60"
+                      onClick={() => openDemo(r.role)}
+                      className="group/demo flex w-full items-center gap-2.5 rounded-xl border border-[var(--border-brand)] px-3 py-2.5 text-left text-[13px] font-medium text-[var(--navy)] transition-all duration-300 hover:-translate-y-0.5 hover:border-[var(--brand-orange)]/40 hover:bg-[var(--brand-orange)]/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/40"
                     >
-                      <r.icon className="size-3.5 shrink-0 text-[var(--brand-orange)] transition-transform duration-300 group-hover/demo:scale-110" />
+                      <r.icon className="size-4 shrink-0 text-[var(--brand-orange)] transition-transform duration-300 group-hover/demo:scale-110" />
                       <span className="truncate">{r.title}</span>
                     </button>
                   </motion.li>

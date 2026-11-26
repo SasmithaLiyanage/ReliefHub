@@ -1,6 +1,6 @@
 'use client';
 
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
@@ -12,26 +12,64 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
 import type { UserRole } from '@/types';
 import { EASE_OUT } from './config';
 import { Eyebrow, Reveal, SplitWords } from './motion-primitives';
 
-/** Role shortcuts taking user to login preset filling seeded demo credentials. */
+/** Same role shortcuts as the previous landing page – uses the existing demo auth (`login(role)`). */
 const ROLES: { role: UserRole; label: string; desc: string; href: string; icon: LucideIcon }[] = [
-  { role: 'emergency_coordinator', label: 'Emergency Coordinator', desc: 'Real-time command centre with interactive map & live incident queue', href: '/dashboard', icon: Satellite },
-  { role: 'citizen', label: 'Citizen Portal', desc: 'Request emergency food, water, medical aid, or find the nearest shelter', href: '/citizen', icon: User },
-  { role: 'case_manager', label: 'Case Manager', desc: 'Review triage, approve AI recommendations and assign resources', href: '/cases', icon: ClipboardCheck },
-  { role: 'resource_manager', label: 'Logistics & Depots', desc: 'Manage stockpiles, dispatch tracking and prevent supply deficits', href: '/resources', icon: Package },
-  { role: 'volunteer_coordinator', label: 'Volunteer Ops', desc: 'Coordinate field rescue teams, skill matching and tasks', href: '/volunteers', icon: HeartHandshake },
-  { role: 'donor_officer', label: 'Donors & Transparency', desc: 'Track public aid campaigns, funding allocations and transparency', href: '/donors', icon: Landmark },
+  {
+    role: 'emergency_coordinator',
+    label: 'Emergency Coordinator',
+    desc: 'Real-time command centre with interactive map & live incident queue',
+    href: '/dashboard',
+    icon: Satellite,
+  },
+  {
+    role: 'citizen',
+    label: 'Citizen Portal',
+    desc: 'Request emergency food, water, medical aid, or find the nearest shelter',
+    href: '/citizen',
+    icon: User,
+  },
+  {
+    role: 'case_manager',
+    label: 'Case Manager',
+    desc: 'Review triage, approve AI recommendations and assign resources',
+    href: '/cases',
+    icon: ClipboardCheck,
+  },
+  {
+    role: 'resource_manager',
+    label: 'Logistics & Depots',
+    desc: 'Manage stockpiles, dispatch tracking and prevent supply deficits',
+    href: '/resources',
+    icon: Package,
+  },
+  {
+    role: 'volunteer_coordinator',
+    label: 'Volunteer Ops',
+    desc: 'Coordinate field rescue teams, skill matching and tasks',
+    href: '/volunteers',
+    icon: HeartHandshake,
+  },
+  {
+    role: 'donor_officer',
+    label: 'Donors & Transparency',
+    desc: 'Track public aid campaigns, funding allocations and transparency',
+    href: '/donors',
+    icon: Landmark,
+  },
 ];
 
 export function RolesSection() {
   const router = useRouter();
-  const reduce = useReducedMotion();
+  const { login } = useAuth();
 
-  const open = (role: UserRole, _href?: string) => {
-    router.push(`/login?role=${role}`);
+  const open = (role: UserRole, href: string) => {
+    login(role);
+    router.push(href);
   };
 
   return (
@@ -53,7 +91,7 @@ export function RolesSection() {
           {ROLES.map((r, i) => (
             <motion.li
               key={r.role}
-              initial={{ opacity: 0, y: reduce ? 0 : 24 }}
+              initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.5 }}
               transition={{ duration: 0.7, ease: EASE_OUT, delay: i * 0.06 }}
