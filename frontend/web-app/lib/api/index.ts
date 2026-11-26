@@ -15,7 +15,7 @@ import * as mock from '@/lib/mock';
 
 // ─── Config ────────────────────────────────────────────────
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000/api';
 const USE_MOCK = true; // Toggle to false when backend is ready
 
 // ─── HTTP Client (for future ASP.NET integration) ──────────
@@ -28,7 +28,11 @@ async function apiRequest<T>(
     throw new Error('Should not reach real API in mock mode');
   }
 
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+  // Signed-in sessions keep the token in localStorage ("Remember me") or sessionStorage.
+  const token =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('auth_token') ?? sessionStorage.getItem('auth_token')
+      : null;
 
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
