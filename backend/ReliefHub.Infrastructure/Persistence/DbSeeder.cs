@@ -571,69 +571,56 @@ public static class DbSeeder
             await db.SaveChangesAsync();
         }
 
-        if (!await db.AiRecommendations.AnyAsync() && requests.Count > 0)
+        // Module D demo seed data: additional Sri Lanka shelters (Colombo, Ratnapura, Batticaloa),
+        // shelter allocations, service areas, and cached routes.
+        if (!await db.Shelters.AnyAsync(s => s.Name == "Ratnapura District School"))
         {
-            var aiRecs = new List<AiRecommendation>();
-            for (var i = 0; i < 20; i++)
+            var extraShelters = new[]
             {
-                var req = requests[i % requests.Count];
-                var prio = (i % 4) switch { 0 => "critical", 1 => "high", 2 => "medium", _ => "low" };
-                var recStatus = (i % 5) switch { 0 => RecommendationStatus.Approved, 1 => RecommendationStatus.Modified, 2 => RecommendationStatus.Pending, 3 => RecommendationStatus.Rejected, _ => RecommendationStatus.Deferred };
-                aiRecs.Add(new AiRecommendation
-                {
-                    Type = AiRecommendationType.Priority,
-                    TargetEntityType = "AssistanceRequest",
-                    TargetEntityId = req.Id,
-                    RequestId = req.Id,
-                    ModelName = i % 3 == 0 ? "HeuristicPriorityEngine" : "ReliefNet-Triage",
-                    ModelVersion = i % 3 == 0 ? "v1.0-rules" : "v4.1",
-                    InputSummary = $"People: {req.PeopleAffected}, Category: {req.Category}, Urgency: {req.DeclaredPriority}",
-                    OutputJson = $"{{\"score\":{60 + (i * 2) % 35},\"priority\":\"{prio}\"}}",
-                    SuggestedValue = prio,
-                    ConfidenceScore = 0.82m + (i % 15) * 0.01m,
-                    Rationale = $"Automated triage recommendation based on vulnerability indicators and proximity in {req.AddressText}.",
-                    IsFallbackRule = i % 3 == 0,
-                    Status = recStatus,
-                    CreatedAtUtc = req.CreatedAtUtc.AddMinutes(5)
-                });
-            }
-            db.AiRecommendations.AddRange(aiRecs);
+                new Shelter { Name = "Maligawatta Community Hall", OrganisationId = hq.Id, CrisisEventId = flood.Id, OperationalAreaId = floodAreas[1].Id, AddressText = "Maligawatta Rd, Colombo 10", District = "Colombo", Province = "Western", Latitude = 6.9380m, Longitude = 79.8730m, Capacity = 200, CurrentOccupancy = 156, IsAccessible = true, Status = ShelterStatus.Open, ContactPhone = "+94112345678", ContactPerson = "Saman Kumara", ManagerUserId = shelterAdmin.Id },
+                new Shelter { Name = "Ratnapura District School", OrganisationId = ngo.Id, CrisisEventId = landslide.Id, OperationalAreaId = landslideAreas[0].Id, AddressText = "Central Ratnapura", District = "Ratnapura", Province = "Sabaragamuwa", Latitude = 6.6920m, Longitude = 80.3950m, Capacity = 150, CurrentOccupancy = 98, IsAccessible = true, Status = ShelterStatus.Open, ContactPhone = "+94452223344", ContactPerson = "Pradeep Silva", ManagerUserId = shelterAdmin.Id },
+                new Shelter { Name = "Batticaloa Community Centre", OrganisationId = partnerOrganisation.Id, CrisisEventId = landslide.Id, OperationalAreaId = landslideAreas[1].Id, AddressText = "Batticaloa Town", District = "Batticaloa", Province = "Eastern", Latitude = 7.7250m, Longitude = 81.6900m, Capacity = 250, CurrentOccupancy = 134, IsAccessible = true, Status = ShelterStatus.Open, ContactPhone = "+94653334455", ContactPerson = "Thilak Rajapakse", ManagerUserId = shelterAdmin.Id }
+            };
+            db.Shelters.AddRange(extraShelters);
             await db.SaveChangesAsync();
+            db.ShelterFacilities.AddRange(
+                new ShelterFacility { ShelterId = extraShelters[0].Id, Type = FacilityType.Medical, IsAvailable = true, Notes = "First aid & nurse desk" },
+                new ShelterFacility { ShelterId = extraShelters[0].Id, Type = FacilityType.Wheelchair, IsAvailable = true, Notes = "Wheelchair ramp & ground floor" },
+                new ShelterFacility { ShelterId = extraShelters[0].Id, Type = FacilityType.Food, IsAvailable = true, Notes = "Meals 3x daily" },
+                new ShelterFacility { ShelterId = extraShelters[1].Id, Type = FacilityType.Food, IsAvailable = true, Notes = "Meals 2x daily" },
+                new ShelterFacility { ShelterId = extraShelters[1].Id, Type = FacilityType.Water, IsAvailable = true, Notes = "Clean water supply" },
+                new ShelterFacility { ShelterId = extraShelters[2].Id, Type = FacilityType.Power, IsAvailable = true, Notes = "Backup generator" },
+                new ShelterFacility { ShelterId = extraShelters[2].Id, Type = FacilityType.Wheelchair, IsAvailable = true, Notes = "Ramp access" });
+            await db.SaveChangesAsync();
+        }
 
-            var decisions = new List<HumanDecision>();
-            foreach (var rec in aiRecs.Where(x => x.Status != RecommendationStatus.Pending))
+        if (!await db.ShelterAllocations.AnyAsync())
+        {
+            var seededShelters = await db.Shelters.OrderBy(s => s.Name).ToListAsync();
+            if (seededShelters.Count > 0)
             {
-                decisions.Add(new HumanDecision
-                {
-                    AiRecommendationId = rec.Id,
-                    Decision = rec.Status switch
-                    {
-                        RecommendationStatus.Approved => DecisionType.Approve,
-                        RecommendationStatus.Modified => DecisionType.Modify,
-                        RecommendationStatus.Rejected => DecisionType.Reject,
-                        _ => DecisionType.Defer
-                    },
-                    DecidedByUserId = rec.Status == RecommendationStatus.Approved ? caseManager.Id : coordinator.Id,
-                    DecidedByRole = rec.Status == RecommendationStatus.Approved ? "CaseManager" : "EmergencyCoordinator",
-                    FinalValue = rec.Status == RecommendationStatus.Modified ? "high" : rec.SuggestedValue,
-                    Reason = "Verified against district demographic vulnerability report.",
-                    DecidedAtUtc = rec.CreatedAtUtc.AddHours(2)
-                });
+                db.ShelterAllocations.AddRange(
+                    new ShelterAllocation { ShelterId = seededShelters[0].Id, HouseholdProfileId = householdProfile.Id, RequestId = requests[0].Id, PeopleCount = 4, Status = ShelterAllocationStatus.CheckedIn, AllocatedByUserId = shelterAdmin.Id, AllocatedAtUtc = now.AddDays(-2), CheckedInAtUtc = now.AddDays(-2) },
+                    new ShelterAllocation { ShelterId = seededShelters[Math.Min(1, seededShelters.Count - 1)].Id, HouseholdProfileId = householdProfile.Id, RequestId = requests[1].Id, PeopleCount = 3, Status = ShelterAllocationStatus.Reserved, AllocatedByUserId = shelterAdmin.Id, AllocatedAtUtc = now.AddHours(-6) });
+                await db.SaveChangesAsync();
             }
-            db.HumanDecisions.AddRange(decisions);
+        }
 
-            // Duplicate Candidates
-            if (!await db.DuplicateCandidates.AnyAsync() && requests.Count >= 10)
-            {
-                var candidates = new List<DuplicateCandidate>
-                {
-                    new DuplicateCandidate { RequestId = requests[0].Id, CandidateRequestId = requests[3].Id, SimilarityScore = 0.8450m, Status = DuplicateStatus.Pending },
-                    new DuplicateCandidate { RequestId = requests[1].Id, CandidateRequestId = requests[4].Id, SimilarityScore = 0.9120m, Status = DuplicateStatus.ConfirmedDuplicate, ReviewedByUserId = caseManager.Id, ReviewedAtUtc = now.AddDays(-1) },
-                    new DuplicateCandidate { RequestId = requests[2].Id, CandidateRequestId = requests[5].Id, SimilarityScore = 0.7600m, Status = DuplicateStatus.Dismissed, ReviewedByUserId = coordinator.Id, ReviewedAtUtc = now.AddDays(-2) },
-                    new DuplicateCandidate { RequestId = requests[6].Id, CandidateRequestId = requests[8].Id, SimilarityScore = 0.8800m, Status = DuplicateStatus.Pending }
-                };
-                db.DuplicateCandidates.AddRange(candidates);
-            }
+        if (!await db.ServiceAreas.AnyAsync())
+        {
+            db.ServiceAreas.AddRange(
+                new ServiceArea { CrisisEventId = flood.Id, Name = "Colombo & Kelaniya Relief Zone", CenterLatitude = 6.9535m, CenterLongitude = 79.9050m, RadiusKm = 15m, Type = "ServiceCentre" },
+                new ServiceArea { CrisisEventId = flood.Id, Name = "Gampaha Mobile Distribution Hub", CenterLatitude = 7.0840m, CenterLongitude = 80.0098m, RadiusKm = 12m, Type = "DistributionHub" },
+                new ServiceArea { CrisisEventId = landslide.Id, Name = "Badulla & Passara Emergency Sector", CenterLatitude = 6.9850m, CenterLongitude = 81.0550m, RadiusKm = 20m, Type = "ServiceCentre" },
+                new ServiceArea { CrisisEventId = landslide.Id, Name = "Ratnapura Landslide Response Zone", CenterLatitude = 6.6828m, CenterLongitude = 80.3992m, RadiusKm = 25m, Type = "MedicalOutpost" });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.RouteCaches.AnyAsync())
+        {
+            db.RouteCaches.AddRange(
+                new RouteCache { OriginLatitude = 6.9271m, OriginLongitude = 79.8612m, DestinationLatitude = 6.9687m, DestinationLongitude = 79.9221m, DistanceKm = 9.40m, DurationMinutes = 22, Provider = "osrm", CachedAtUtc = now, ExpiresAtUtc = now.AddHours(24) },
+                new RouteCache { OriginLatitude = 6.9632m, OriginLongitude = 79.8783m, DestinationLatitude = 6.9320m, DestinationLongitude = 79.8947m, DistanceKm = 4.80m, DurationMinutes = 12, Provider = "osrm", CachedAtUtc = now, ExpiresAtUtc = now.AddHours(24) });
             await db.SaveChangesAsync();
         }
     }

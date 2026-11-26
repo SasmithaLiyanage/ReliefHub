@@ -1,4 +1,6 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
+using ReliefHub.Application.Common;
 using ReliefHub.Application.Interfaces;
 using ReliefHub.Domain.Entities;
 
@@ -61,4 +63,46 @@ public class AppDbContext : DbContext, IUnitOfWork
     {
         b.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
     }
+
+    public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct = default)
+    {
+        if (!Database.IsRelational())
+        {
+            return await action(ct);
+        }
+
+        var strategy = Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            try
+            {
+                var result = await action(ct);
+                await tx.CommitAsync(ct);
+                return result;
+            }
+            catch (DbUpdateConcurrencyException ex)
+            {
+                await tx.RollbackAsync(ct);
+                throw new AppException(409, $"Concurrency conflict: {ex.Message}");
+            }
+            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains("CK_Shelter_", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                await tx.RollbackAsync(ct);
+                throw new AppException(409, "Shelter capacity constraint violated.");
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+        });
+    }
+
+    public Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default)
+        => ExecuteInTransactionAsync(async innerCt =>
+        {
+            await action(innerCt);
+            return true;
+        }, ct);
 }

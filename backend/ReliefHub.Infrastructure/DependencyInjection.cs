@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Polly;
+using Polly.Extensions.Http;
+using Polly.Timeout;
 using ReliefHub.Application.Common;
 using ReliefHub.Application.Interfaces;
 using ReliefHub.Infrastructure.Persistence;
@@ -22,23 +25,36 @@ public static class DependencyInjection
         services.Configure<JwtOptions>(config.GetSection("Jwt"));
         services.AddSingleton<ITokenService, TokenService>();
 
-        // Module B (Requests, AI Decision Support & HITL)
-        services.AddScoped<IAssistanceRequestRepository, AssistanceRequestRepository>();
-        services.AddScoped<IRequestEvidenceRepository, RequestEvidenceRepository>();
-        services.AddScoped<IRequestHistoryRepository, RequestHistoryRepository>();
-        services.AddScoped<IDuplicateCandidateRepository, DuplicateCandidateRepository>();
-        services.AddScoped<IAiRecommendationRepository, AiRecommendationRepository>();
-        services.AddScoped<IHumanDecisionRepository, HumanDecisionRepository>();
-        services.AddScoped<IAssistanceFeedbackRepository, AssistanceFeedbackRepository>();
-        services.AddScoped<IAuditEventRepository, AuditEventRepository>();
+        // Module D: Shelters, Volunteers, Outbox, RouteCache & Resilient Maps (HttpClient + Polly)
         services.AddScoped<IOutbox, OutboxService>();
-        services.AddSingleton<IFileStorageService, FileStorageService>();
-        services.AddSingleton(sp => new HttpClient());
-        services.AddScoped<LlmAiProvider>();
-        services.AddSingleton<RuleBasedAiProvider>();
-        services.AddScoped<IAiProvider, CompositeAiProvider>();
-        services.AddHostedService<OutboxBackgroundWorker>();
+        services.AddScoped<IShelterRepository, ShelterRepository>();
+        services.AddScoped<IVolunteerRepository, VolunteerRepository>();
+        services.AddScoped<IAiRecommendationRepository, AiRecommendationRepository>();
+        services.AddScoped<IModuleDContextRepository, ModuleDContextRepository>();
+        services.AddScoped<IRouteCacheRepository, RouteCacheRepository>();
+
+        services.Configure<MapsOptions>(config.GetSection("Maps"));
+        var timeoutSeconds = config.GetValue<int?>("Maps:RequestTimeoutSeconds") ?? 5;
+
+        services.AddHttpClient<IMapService, ResilientMapService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(Math.Max(2, timeoutSeconds + 5));
+        })
+        .AddPolicyHandler(GetRetryPolicy())
+        .AddPolicyHandler(GetCircuitBreakerPolicy())
+        .AddPolicyHandler(Policy.TimeoutAsync<HttpResponseMessage>(TimeSpan.FromSeconds(Math.Max(1, timeoutSeconds))));
 
         return services;
     }
+
+    private static IAsyncPolicy<HttpResponseMessage> GetRetryPolicy() =>
+        HttpPolicyExtensions
+            .HandleTransientHttpError()
+            .Or<TimeoutRejectedException>()
+            .WaitAndRetryAsync(2, attempt => TimeSpan.FromMilliseconds(200 * attempt));
+
+    private static IAsyncPolicy<HttpResponseMessage> GetCircuitBreakerPolicy() =>
+        HttpPolicyExtensions
+            .HandleTransientHttpError()
+            .CircuitBreakerAsync(5, TimeSpan.FromSeconds(30));
 }

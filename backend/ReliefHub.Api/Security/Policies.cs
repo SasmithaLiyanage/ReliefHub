@@ -29,6 +29,8 @@ public static class Policies
     public const string ManagePartners = "ManagePartners";
     public const string SendBroadcast = "SendBroadcast";
     public const string ManageRequests = "ManageRequests";
+    public const string AuthenticatedUser = "AuthenticatedUser";
+    public const string RecommendShelters = "RecommendShelters";
 
     public static void Register(Microsoft.AspNetCore.Authorization.AuthorizationOptions o)
     {
@@ -43,5 +45,7 @@ public static class Policies
         o.AddPolicy(ManagePartners, p => p.RequireRole(Roles.EmergencyCoordinator, Roles.PartnerOfficer, Roles.SystemAdmin));
         o.AddPolicy(SendBroadcast, p => p.RequireRole(Roles.EmergencyCoordinator));
         o.AddPolicy(ManageRequests, p => p.RequireRole(Roles.CaseManager, Roles.EmergencyCoordinator));
+        o.AddPolicy(AuthenticatedUser, p => p.RequireAuthenticatedUser());
+        o.AddPolicy(RecommendShelters, p => p.RequireRole(Roles.ShelterAdmin, Roles.CaseManager, Roles.EmergencyCoordinator));
     }
 }
