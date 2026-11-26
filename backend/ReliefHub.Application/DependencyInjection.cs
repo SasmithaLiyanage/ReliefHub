@@ -5,6 +5,7 @@ using ReliefHub.Application.Interfaces;
 using ReliefHub.Application.Services;
 using ReliefHub.Application.Services.Logistics;
 using ReliefHub.Application.Services.Notifications;
+using ReliefHub.Application.Services.Requests;
 using ReliefHub.Application.Strategies;
 
 namespace ReliefHub.Application;
@@ -15,6 +16,13 @@ public static class DependencyInjection
     {
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserAdminService, UserAdminService>();
+
+        // Module B: Assistance Requests, Triage, AI Decisions, Duplicate Detection & State Machine
+        services.AddScoped<IRequestStateMachine, RequestStateMachine>();
+        services.AddScoped<IPriorityScoringStrategy, PriorityScoringStrategy>();
+        services.AddScoped<IDuplicateDetector, DuplicateDetector>();
+        services.AddScoped<IAssistanceRequestService, AssistanceRequestService>();
+        services.AddScoped<IAiDecisionService, AiDecisionService>();
 
         // Module C: Resource & Logistics Management, Allocation Strategy & Shortage Resolution
         services.TryAddSingleton(new AllocationScoringWeights());

@@ -38,7 +38,10 @@ export async function getAssistanceRequests(params?: {
   if (params?.overdue) query.set('overdue', 'true');
 
   const qs = query.toString();
-  return apiClient<AssistanceRequest[]>(`/requests${qs ? `?${qs}` : ''}`);
+  const res = await apiClient<AssistanceRequest[] | { items?: AssistanceRequest[] }>(`/requests${qs ? `?${qs}` : ''}`);
+  if (Array.isArray(res)) return res;
+  if (res && Array.isArray(res.items)) return res.items;
+  return [];
 }
 
 export async function getAssistanceRequest(id: string): Promise<AssistanceRequest> {

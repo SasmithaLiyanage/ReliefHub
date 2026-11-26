@@ -417,7 +417,7 @@ export function CrisisMap({
               <div className="flex items-center justify-between gap-1 mb-1.5">
                 <PriorityBadge priority={hoveredItem.data.priority} size="sm" />
                 <span className="text-[10px] font-mono text-slate-400">
-                  {hoveredItem.data.id}
+                  {hoveredItem.data.referenceNumber || `#${hoveredItem.data.id.slice(0, 8).toUpperCase()}`}
                 </span>
               </div>
               <p className="font-semibold text-slate-100 truncate">
@@ -458,7 +458,7 @@ export function CrisisMap({
               <div className="flex items-center gap-2 mb-1">
                 <PriorityBadge priority={selectedRequest.priority} />
                 <span className="font-mono text-xs text-slate-400">
-                  {selectedRequest.id}
+                  {selectedRequest.referenceNumber || `#${selectedRequest.id.slice(0, 8).toUpperCase()}`}
                 </span>
               </div>
               <h4 className="font-bold text-slate-100 text-sm">

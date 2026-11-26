@@ -43,7 +43,10 @@ export async function getAiAuditEvents(params?: {
   if (params?.to) query.set('to', params.to);
 
   const qs = query.toString();
-  return apiClient<AuditEvent[]>(`/ai/audit${qs ? `?${qs}` : ''}`);
+  const res = await apiClient<AuditEvent[] | { items?: AuditEvent[] }>(`/ai/audit${qs ? `?${qs}` : ''}`);
+  if (Array.isArray(res)) return res;
+  if (res && Array.isArray(res.items)) return res.items;
+  return [];
 }
 
 export async function getAiStats(): Promise<{

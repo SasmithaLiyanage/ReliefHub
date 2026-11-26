@@ -3,6 +3,10 @@ import { decodeJwt } from 'jose';
 import { ROUTE_ACCESS, ROLE_HOME_ROUTE, mapApiRole } from '@/lib/roles';
 import type { UserRole } from '@/types';
 
+if (process.env.NODE_ENV !== 'production') {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+}
+
 const API_URL = process.env.API_URL || 'http://localhost:5100';
 
 const PUBLIC_PATHS = ['/', '/login', '/register', '/forgot-password'];

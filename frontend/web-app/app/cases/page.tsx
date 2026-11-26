@@ -33,10 +33,11 @@ export default function CasesPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [selectedCase, setSelectedCase] = useState<AssistanceRequest | null>(null);
 
-  const { data: requests = [], isLoading, error, refetch } = useQuery({
+  const { data: rawRequests = [], isLoading, error, refetch } = useQuery({
     queryKey: ['assistanceRequests'],
     queryFn: () => getAssistanceRequests(),
   });
+  const requests = Array.isArray(rawRequests) ? rawRequests : ((rawRequests as unknown as { items?: typeof rawRequests })?.items || []);
 
   const updateStatusMutation = useMutation({
     mutationFn: ({ id, newStatus }: { id: string; newStatus: RequestStatus }) =>
@@ -60,7 +61,8 @@ export default function CasesPage() {
       if (search) {
         const q = search.toLowerCase();
         const matchesName = c.citizenName.toLowerCase().includes(q);
-        const matchesId = c.id.toLowerCase().includes(q);
+        const matchesRef = c.referenceNumber?.toLowerCase().includes(q) ?? false;
+        const matchesId = c.id.toLowerCase().includes(q) || matchesRef;
         const matchesDesc = c.description.toLowerCase().includes(q);
         if (!matchesName && !matchesId && !matchesDesc) return false;
       }
@@ -213,7 +215,7 @@ export default function CasesPage() {
                             <div className="flex items-center justify-between">
                               <PriorityBadge priority={c.priority} size="sm" />
                               <span className="font-mono text-[10px] text-muted-foreground font-semibold">
-                                {c.id}
+                                {c.referenceNumber || `#${c.id.slice(0, 8).toUpperCase()}`}
                               </span>
                             </div>
 
@@ -272,7 +274,7 @@ export default function CasesPage() {
                         onClick={() => setSelectedCase(c)}
                         className="cursor-pointer hover:bg-[var(--surface)] transition-colors"
                       >
-                        <td className="py-3 px-4 font-mono font-bold text-primary">{c.id}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-primary">{c.referenceNumber || `#${c.id.slice(0, 8).toUpperCase()}`}</td>
                         <td className="py-3 px-4 font-semibold text-foreground">{c.citizenName}</td>
                         <td className="py-3 px-4">
                           <PriorityBadge priority={c.priority} size="sm" />
@@ -316,7 +318,7 @@ export default function CasesPage() {
               <DialogHeader>
                 <div className="flex items-center gap-2 mb-1">
                   <PriorityBadge priority={selectedCase.priority} />
-                  <span className="font-mono text-xs text-muted-foreground">{selectedCase.id}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{selectedCase.referenceNumber || `#${selectedCase.id.slice(0, 8).toUpperCase()}`}</span>
                 </div>
                 <DialogTitle className="font-heading text-lg font-bold text-foreground">
                   Case Review: {selectedCase.citizenName}

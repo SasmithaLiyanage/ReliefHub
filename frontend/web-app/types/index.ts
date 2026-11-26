@@ -111,6 +111,7 @@ export interface CrisisEvent {
 
 export interface AssistanceRequest {
   id: string;
+  referenceNumber?: string;
   crisisEventId: string;
   citizenId: string;
   citizenName: string;

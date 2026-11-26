@@ -54,5 +54,8 @@ export async function getAdminAuditEvents(params?: {
   if (params?.search) query.set('search', params.search);
 
   const qs = query.toString();
-  return apiClient<AuditEvent[]>(`/admin/audit${qs ? `?${qs}` : ''}`);
+  const res = await apiClient<AuditEvent[] | { items?: AuditEvent[] }>(`/admin/audit${qs ? `?${qs}` : ''}`);
+  if (Array.isArray(res)) return res;
+  if (res && Array.isArray(res.items)) return res.items;
+  return [];
 }

@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { mapApiRole } from '@/lib/auth/session';
 
+if (process.env.NODE_ENV !== 'production') {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+}
+
 const API_URL = process.env.API_URL || 'http://localhost:5100';
 
 export async function POST(req: NextRequest) {

@@ -45,6 +45,11 @@ public static class DependencyInjection
         services.TryAddScoped<IAssistanceRequestRepository, AssistanceRequestRepository>();
         services.TryAddScoped<IRequestHistoryRepository, RequestHistoryRepository>();
         services.TryAddScoped<IHumanDecisionRepository, HumanDecisionRepository>();
+        services.TryAddScoped<IRequestEvidenceRepository, RequestEvidenceRepository>();
+        services.TryAddScoped<IDuplicateCandidateRepository, DuplicateCandidateRepository>();
+        services.TryAddScoped<IAssistanceFeedbackRepository, AssistanceFeedbackRepository>();
+        services.TryAddScoped<IAuditEventRepository, AuditEventRepository>();
+        services.TryAddScoped<IFileStorageService, FileStorageService>();
 
         // Module D: Shelters, Volunteers, Outbox, RouteCache & Resilient Maps (HttpClient + Polly)
         services.AddScoped<IOutbox, OutboxService>();

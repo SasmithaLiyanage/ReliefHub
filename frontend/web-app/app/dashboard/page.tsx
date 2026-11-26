@@ -19,25 +19,29 @@ export default function DashboardPage() {
   const [selectedShelterId, setSelectedShelterId] = useState<string | null>(null);
 
   // Queries
-  const { data: requests = [], isLoading: requestsLoading } = useQuery({
+  const { data: rawRequests = [], isLoading: requestsLoading } = useQuery({
     queryKey: ['assistanceRequests'],
     queryFn: () => getAssistanceRequests(),
   });
+  const requests = Array.isArray(rawRequests) ? rawRequests : ((rawRequests as unknown as { items?: typeof rawRequests })?.items || []);
 
-  const { data: shelters = [] } = useQuery({
+  const { data: rawShelters = [] } = useQuery({
     queryKey: ['shelters'],
     queryFn: () => getShelters(),
   });
+  const shelters = Array.isArray(rawShelters) ? rawShelters : ((rawShelters as unknown as { items?: typeof rawShelters })?.items || []);
 
-  const { data: crisisEvents = [] } = useQuery({
+  const { data: rawCrisisEvents = [] } = useQuery({
     queryKey: ['crisisEvents'],
     queryFn: () => getCrisisEvents(),
   });
+  const crisisEvents = Array.isArray(rawCrisisEvents) ? rawCrisisEvents : ((rawCrisisEvents as unknown as { items?: typeof rawCrisisEvents })?.items || []);
 
-  const { data: depots = [] } = useQuery({
+  const { data: rawDepots = [] } = useQuery({
     queryKey: ['depots'],
     queryFn: () => getResourceDepots(),
   });
+  const depots = Array.isArray(rawDepots) ? rawDepots : ((rawDepots as unknown as { items?: typeof rawDepots })?.items || []);
 
   const approveAiMutation = useMutation({
     mutationFn: async (id: string) => {

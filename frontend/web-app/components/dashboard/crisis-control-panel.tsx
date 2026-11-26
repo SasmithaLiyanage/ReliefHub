@@ -41,7 +41,8 @@ export function CrisisControlPanel({
       if (search) {
         const query = search.toLowerCase();
         const matchesName = req.citizenName.toLowerCase().includes(query);
-        const matchesId = req.id.toLowerCase().includes(query);
+        const matchesRef = req.referenceNumber?.toLowerCase().includes(query) ?? false;
+        const matchesId = req.id.toLowerCase().includes(query) || matchesRef;
         const matchesDesc = req.description.toLowerCase().includes(query);
         const matchesDist = req.location.district ? req.location.district.toLowerCase().includes(query) : false;
         if (!matchesName && !matchesId && !matchesDesc && !matchesDist) return false;
@@ -144,7 +145,7 @@ export function CrisisControlPanel({
                   <div className="flex items-center gap-1.5">
                     <PriorityBadge priority={req.priority} size="sm" />
                     <span className="font-mono text-[11px] text-muted-foreground font-semibold">
-                      {req.id}
+                      {req.referenceNumber || `#${req.id.slice(0, 8).toUpperCase()}`}
                     </span>
                   </div>
                   <CategoryIcon category={req.category} showLabel />
