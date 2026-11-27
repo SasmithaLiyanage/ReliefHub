@@ -137,4 +137,8 @@ public interface IAiDecisionService
 
     Task<AiStatsDto> GetAiStatsAsync(
         CancellationToken ct = default);
+
+    Task<AiRecommendationDto> AnalyzeRequestRealtimeAsync(
+        Guid requestId,
+        CancellationToken ct = default);
 }

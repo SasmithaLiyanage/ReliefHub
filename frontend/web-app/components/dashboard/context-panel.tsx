@@ -8,9 +8,12 @@ import type {
 } from '@/lib/ops/types';
 import { cn } from '@/lib/utils';
 import { ConfidenceRing, PriorityBadge } from '@/components/shared/badges';
-import { Pill, fmtNum, fmtPct, humanize } from '@/components/ops/kit';
+import { Pill, fmtNum, fmtPct, humanize, useOpsMutation } from '@/components/ops/kit';
+import { ai } from '@/lib/ops/api';
+import { useAuth } from '@/lib/auth';
+import { allows } from '@/lib/ops/permissions';
 import {
-  AlertTriangle, CheckCircle2, ExternalLink, Home, MapPin, Package, Sparkles, Users,
+  AlertTriangle, CheckCircle2, ExternalLink, Home, Loader2, MapPin, Package, RefreshCw, Sparkles, Users,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -39,7 +42,17 @@ export function ContextPanel({
   kpis,
   pendingAiCount,
 }: ContextPanelProps) {
+  const { user } = useAuth();
+  const canReviewAi = allows(user?.role, 'reviewAi');
   const [activeTab, setActiveTab] = useState<'ai' | 'details' | 'audit'>('ai');
+  const [liveRec, setLiveRec] = useState<AssistanceRequest['aiRecommendation']>(null);
+  const runGemini = useOpsMutation(
+    (id: string) => ai.analyzeRequest(id),
+    {
+      success: 'Gemini AI triage recommendation updated',
+      onSuccess: (rec) => setLiveRec(rec),
+    }
+  );
 
   if (!request) {
     const nearFullShelters = shelters.filter(
@@ -204,54 +217,86 @@ export function ContextPanel({
       </div>
 
       <div className="custom-scrollbar flex-1 space-y-3.5 overflow-y-auto p-3.5">
-        {activeTab === 'ai' && (
-          <div className="space-y-3 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3.5">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
-                <Sparkles className="size-4 text-violet-500" />
-                AI Triage Analysis
-              </span>
-              {request.aiRecommendation && (
-                <ConfidenceRing value={request.aiRecommendation.confidence} size={42} />
-              )}
-            </div>
-
-            {request.aiRecommendation ? (
-              <>
-                <div className="space-y-1">
-                  <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    Reasoning & Evidence
-                  </p>
-                  {request.aiRecommendation.rationale.map((r, i) => (
-                    <p key={i} className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground">
-                      <span className="font-bold text-violet-500">•</span>
-                      <span>{r}</span>
-                    </p>
-                  ))}
+        {activeTab === 'ai' && (() => {
+          const rec = liveRec && liveRec.requestId === request.id ? liveRec : request.aiRecommendation;
+          return (
+            <div className="space-y-3 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
+                    <Sparkles className="size-4 text-violet-500" />
+                    Gemini AI Triage
+                  </span>
+                  {rec && (
+                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                      {rec.modelVersion}{rec.isFallbackRule ? ' (fallback)' : ' (live)'}
+                    </span>
+                  )}
                 </div>
+                {rec && (
+                  <ConfidenceRing value={Math.round(rec.confidence)} size={42} />
+                )}
+              </div>
 
-                {request.aiRecommendation.suggestedResources.length > 0 && (
-                  <div className="space-y-1.5 rounded-lg border border-border/80 bg-card/80 p-2.5 text-xs">
-                    <p className="flex items-center gap-1.5 font-semibold text-foreground">
-                      <Package className="size-3.5 text-primary" />
-                      Suggested Resources
+              {canReviewAi && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={runGemini.isPending}
+                  onClick={() => runGemini.mutate(request.id)}
+                  className="h-7 w-full gap-1.5 border-violet-500/30 bg-card text-xs text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
+                >
+                  {runGemini.isPending ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-3" />
+                  )}
+                  {rec ? 'Re-run Gemini AI Analysis' : 'Run Gemini AI Analysis'}
+                </Button>
+              )}
+
+              {rec ? (
+                <>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="text-muted-foreground">Recommended:</span>
+                    <PriorityBadge priority={(rec.recommendedPriority as 'critical' | 'high' | 'medium' | 'low') || request.priority} size="sm" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Reasoning & Evidence
                     </p>
-                    {request.aiRecommendation.suggestedResources.map((res, i) => (
-                      <div key={i} className="flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span>{res.resourceName} ({res.quantity})</span>
-                        <span className="font-mono text-foreground">{res.depotName}</span>
-                      </div>
+                    {rec.rationale.map((r, i) => (
+                      <p key={i} className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground">
+                        <span className="font-bold text-violet-500">•</span>
+                        <span>{r}</span>
+                      </p>
                     ))}
                   </div>
-                )}
-              </>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                No AI recommendation attached to this request yet.
-              </p>
-            )}
-          </div>
-        )}
+
+                  {rec.suggestedResources.length > 0 && (
+                    <div className="space-y-1.5 rounded-lg border border-border/80 bg-card/80 p-2.5 text-xs">
+                      <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                        <Package className="size-3.5 text-primary" />
+                        Suggested Resources
+                      </p>
+                      {rec.suggestedResources.map((res, i) => (
+                        <div key={i} className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>{res.resourceName} ({res.quantity})</span>
+                          <span className="font-mono text-foreground">{res.depotName}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  No AI recommendation yet. Click above to run real-time Gemini AI triage.
+                </p>
+              )}
+            </div>
+          );
+        })()}
 
         {activeTab === 'details' && (
           <div className="space-y-3 text-xs">

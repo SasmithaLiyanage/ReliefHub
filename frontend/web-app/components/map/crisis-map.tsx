@@ -206,7 +206,7 @@ export function CrisisMap({
       </div>
 
       {/* Sri Lanka Interactive Map Canvas */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-gradient-to-b from-[#07111e] via-[#0b1728] to-[#081220]">
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_center,_#0f2442_0%,_#091426_60%,_#050b16_100%)]">
         <div
           className="relative h-full w-full max-w-[760px] transition-transform duration-200 ease-out"
           style={{
@@ -216,39 +216,59 @@ export function CrisisMap({
         >
           <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full" preserveAspectRatio="xMidYMid meet">
             <defs>
-              <pattern id="sl-grid" width="40" height="40" patternUnits="userSpaceOnUse">
-                <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" strokeWidth="0.8" />
+              <pattern id="sl-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+                <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#1e3a5f" strokeWidth="0.6" strokeOpacity="0.4" />
               </pattern>
+              <linearGradient id="sl-land" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#1b3358" />
+                <stop offset="55%" stopColor="#142744" />
+                <stop offset="100%" stopColor="#0f1e36" />
+              </linearGradient>
+              <filter id="sl-glow" x="-15%" y="-15%" width="130%" height="130%">
+                <feDropShadow dx="0" dy="0" stdDeviation="8" floodColor="#38bdf8" floodOpacity="0.22" />
+              </filter>
               <radialGradient id="sl-heat" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#ef4444" stopOpacity="0.45" />
-                <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.2" />
+                <stop offset="0%" stopColor="#ef4444" stopOpacity="0.5" />
+                <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.22" />
                 <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
               </radialGradient>
             </defs>
 
-            <rect width={W} height={H} fill="url(#sl-grid)" opacity="0.6" />
+            <rect width={W} height={H} fill="url(#sl-grid)" />
+
+            {/* Subtle Ocean Depth Ring around Sri Lanka */}
+            <path
+              d={islandPath}
+              fill="none"
+              stroke="#0ea5e9"
+              strokeOpacity="0.12"
+              strokeWidth="18"
+              strokeLinejoin="round"
+            />
 
             {/* Sri Lanka Landmass */}
             <path
               d={islandPath}
-              fill="#132238"
+              fill="url(#sl-land)"
               stroke="#38bdf8"
-              strokeOpacity="0.45"
+              strokeOpacity="0.65"
               strokeWidth="2.5"
               strokeLinejoin="round"
+              filter="url(#sl-glow)"
             />
 
             {/* Major Sri Lankan Cities / Districts */}
             {SRI_LANKA_DISTRICTS.filter((d) => MAJOR_CITIES.includes(d.name)).map((d) => {
               const { x, y } = project(d.lat, d.lng);
               return (
-                <g key={d.name} transform={`translate(${x},${y})`} opacity="0.75">
-                  <circle r="2.5" fill="#94a3b8" />
+                <g key={d.name} transform={`translate(${x},${y})`} opacity="0.85">
+                  <circle r="2.8" fill="#7dd3fc" opacity="0.85" />
                   <text
-                    x="6"
-                    y="3"
-                    fontSize="11"
-                    fill="#94a3b8"
+                    x="7"
+                    y="3.5"
+                    fontSize="11.5"
+                    fontWeight="500"
+                    fill="#cbd5e1"
                     fontFamily="ui-sans-serif, system-ui, sans-serif"
                   >
                     {d.name}
@@ -421,6 +441,17 @@ export function CrisisMap({
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Bottom Left Map Legend */}
+      {!selectedRequest && (
+        <div className="pointer-events-none absolute bottom-4 left-4 z-20 hidden items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-900/85 px-3 py-2 text-[11px] text-slate-300 shadow-lg backdrop-blur-md sm:flex">
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-red-500" /> Critical</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-orange-500" /> High</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-amber-400" /> Medium</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-blue-500" /> Shelter</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-emerald-500" /> Warehouse</span>
         </div>
       )}
 
