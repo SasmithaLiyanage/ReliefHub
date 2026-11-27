@@ -14,6 +14,9 @@ public interface IRefreshTokenRepository
 {
     Task AddAsync(RefreshToken token, CancellationToken ct = default);
     Task<RefreshToken?> GetByHashAsync(string hash, CancellationToken ct = default);
+
+    /// <summary>Revokes every still-active refresh token for the user (used after a password reset).</summary>
+    Task RevokeAllForUserAsync(Guid userId, DateTime nowUtc, CancellationToken ct = default);
 }
 
 public interface IPasswordHasher
@@ -49,4 +52,8 @@ public interface IUnitOfWork
     Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default);
 }
 
-
+/// <summary>Transactional outbox contract for reliable domain event and realtime notification dispatch.</summary>
+public interface IOutbox
+{
+    Task EnqueueAsync(string type, string payloadJson, string idempotencyKey, CancellationToken ct = default);
+}
