@@ -5,17 +5,16 @@ import { usePathname } from 'next/navigation';
 import { useAuth, NAV_ITEMS } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import {
-  LayoutDashboard, Users, ClipboardList, Package, Home, UserCheck,
+  LayoutDashboard, ClipboardList, Package, Home, UserCheck,
   Heart, MessageSquare, Building2, ShieldCheck, BarChart3, Settings,
-  ChevronLeft, ChevronRight, LogOut, UserCircle,
+  ChevronLeft, ChevronRight, LogOut,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 const navConfig = [
   { id: NAV_ITEMS.DASHBOARD, label: 'Command Center', icon: LayoutDashboard, href: '/dashboard' },
-  { id: NAV_ITEMS.CITIZEN_PORTAL, label: 'Citizen Portal', icon: UserCircle, href: '/citizen' },
   { id: NAV_ITEMS.CASES, label: 'Cases', icon: ClipboardList, href: '/cases' },
   { id: NAV_ITEMS.RESOURCES, label: 'Resources', icon: Package, href: '/resources' },
   { id: NAV_ITEMS.SHELTERS, label: 'Shelters', icon: Home, href: '/shelters' },
@@ -28,20 +27,33 @@ const navConfig = [
   { id: NAV_ITEMS.ADMIN, label: 'Admin', icon: Settings, href: '/admin' },
 ];
 
-export function Sidebar() {
+export function Sidebar({ mobileOpen = false, onMobileClose }: { mobileOpen?: boolean; onMobileClose?: () => void } = {}) {
   const { user, canAccessNav, logout } = useAuth();
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsedPref, setCollapsed] = useState(false);
+  // The mobile drawer always shows full labels.
+  const collapsed = collapsedPref && !mobileOpen;
+
+  // Close the mobile drawer after navigating.
+  useEffect(() => {
+    onMobileClose?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   const visibleNav = navConfig.filter((item) => canAccessNav(item.id));
 
   return (
     <TooltipProvider delay={0}>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={onMobileClose} aria-hidden />
+      )}
       <aside
         className={cn(
-          'flex h-screen flex-col border-r border-border bg-white transition-all duration-300 dark:bg-[var(--card)]',
-          collapsed ? 'w-[68px]' : 'w-[240px]'
+          'h-screen flex-col border-r border-border bg-white transition-all duration-300 dark:bg-[var(--card)]',
+          collapsed ? 'w-[68px]' : 'w-[240px]',
+          mobileOpen ? 'fixed inset-y-0 left-0 z-50 flex shadow-xl md:static md:shadow-none' : 'hidden md:flex'
         )}
+        aria-label="Main navigation"
       >
         {/* Logo */}
         <div className={cn(
@@ -122,7 +134,8 @@ export function Sidebar() {
             <Button
               variant="ghost"
               size="icon-sm"
-              onClick={() => setCollapsed(!collapsed)}
+              className={mobileOpen ? 'invisible md:visible' : undefined}
+              onClick={() => setCollapsed(!collapsedPref)}
               aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
               {collapsed ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}

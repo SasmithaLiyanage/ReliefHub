@@ -1,221 +1,274 @@
 'use client';
 
-import { useState } from 'react';
+// AI Governance — human-in-the-loop oversight of AI recommendations.
+// GET /api/ai/stats, GET /api/ai/recommendations, POST /api/ai/recommendations/{id}/decision,
+// GET /api/ai/audit (immutable audit trail).
+
+import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getAuditEvents } from '@/lib/api';
+import { Bot, CheckCircle2, Cpu, FileSearch, Gauge, PencilLine, ShieldCheck, XCircle } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
-import { AuditEvent } from '@/types';
-import {
-  ShieldCheck, Sparkles, AlertTriangle, CheckCircle2, History,
-  Lock, RefreshCw, BarChart2, Eye, UserCheck, Scale, Cpu
-} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useAuth } from '@/lib/auth';
+import { allows } from '@/lib/ops/permissions';
+import { ai } from '@/lib/ops/api';
+import type { AiAuditEvent, AiRecommendation, DecisionAction, Priority } from '@/lib/ops/types';
+import { AiDecisionDialog, RequestDetailSheet } from '@/components/ops/request-detail';
+import { SimpleBars } from '@/components/ops/charts';
+import {
+  DataState,
+  DataTable,
+  DetailSheet,
+  FilterBar,
+  KV,
+  NativeSelect,
+  NoAccess,
+  OpsPage,
+  PageHeader,
+  Panel,
+  Pill,
+  StatGrid,
+  StatTile,
+  TextInput,
+  fmtDate,
+  fmtNum,
+  fmtPct,
+  humanize,
+  opts,
+  useOpsMutation,
+  type Column,
+} from '@/components/ops/kit';
+
+const EMPTY_GUID = '00000000-0000-0000-0000-000000000000';
+const pct01 = (v: number) => (v > 1 ? v : v * 100);
 
 export default function AiGovernancePage() {
-  const [filterAction, setFilterAction] = useState('all');
+  const { user } = useAuth();
+  const canReview = allows(user?.role, 'reviewAi');
+  const canAudit = allows(user?.role, 'viewAnalytics');
 
-  const { data: events = [], isLoading } = useQuery({
-    queryKey: ['auditEvents'],
-    queryFn: () => getAuditEvents(),
-  });
+  const [recStatus, setRecStatus] = React.useState('pending');
+  const [openCase, setOpenCase] = React.useState<string | null>(null);
+  const [decision, setDecision] = React.useState<{ rec: AiRecommendation; action: DecisionAction } | null>(null);
 
-  const filteredEvents = events.filter((e) => {
-    if (filterAction !== 'all' && e.action !== filterAction) return false;
-    return true;
+  const [auditAction, setAuditAction] = React.useState('');
+  const [from, setFrom] = React.useState('');
+  const [to, setTo] = React.useState('');
+  const [page, setPage] = React.useState(1);
+  const [auditOpen, setAuditOpen] = React.useState<AiAuditEvent | null>(null);
+
+  const statsQ = useQuery({ queryKey: ['ops', 'ai', 'stats'], queryFn: () => ai.stats(), enabled: canReview });
+  const recQ = useQuery({
+    queryKey: ['ops', 'ai', 'recommendations', recStatus],
+    queryFn: () => ai.recommendations({ status: recStatus === 'all' ? undefined : recStatus }),
+    enabled: canReview,
   });
+  const auditParams = {
+    action: auditAction.trim() || undefined,
+    from: from ? new Date(from).toISOString() : undefined,
+    to: to ? new Date(to + 'T23:59:59').toISOString() : undefined,
+    page,
+    pageSize: 25,
+  };
+  const auditQ = useQuery({ queryKey: ['ops', 'ai', 'audit', auditParams], queryFn: () => ai.audit(auditParams), enabled: canAudit });
+
+  const decide = useOpsMutation(
+    (v: { recId: string; action: DecisionAction; priority?: Priority; score?: number; reason: string }) =>
+      ai.decide(v.recId, { decision: v.action, finalPriority: v.priority, finalUrgencyScore: v.score, reason: v.reason || undefined }),
+    { success: 'Decision recorded', onSuccess: () => setDecision(null) },
+  );
+
+  const s = statsQ.data;
+  const recs = recQ.data ?? [];
+  const audit = auditQ.data?.items ?? [];
+  const auditTotal = auditQ.data?.totalCount ?? 0;
+  const pages = Math.max(1, Math.ceil(auditTotal / 25));
+
+  const recCols: Column<AiRecommendation>[] = [
+    { key: 'created', header: 'Generated', cell: (r) => <span className="whitespace-nowrap text-muted-foreground">{fmtDate(r.createdAt)}</span> },
+    { key: 'prio', header: 'Suggested', cell: (r) => <Pill value={r.recommendedPriority} /> },
+    { key: 'score', header: 'Urgency', cell: (r) => <span className="tabular-nums">{Math.round(r.urgencyScore)}</span> },
+    { key: 'conf', header: 'Confidence', cell: (r) => <span className="tabular-nums">{Math.round(pct01(r.confidence))}%</span> },
+    {
+      key: 'why',
+      header: 'Rationale',
+      hideSm: true,
+      cell: (r) => <span className="line-clamp-2 max-w-sm text-muted-foreground">{r.rationale?.join(' · ') || '—'}</span>,
+    },
+    { key: 'model', header: 'Model', hideSm: true, cell: (r) => <span className="text-[11px]">{r.modelVersion}{r.isFallbackRule ? ' · fallback' : ''}</span> },
+    { key: 'status', header: 'Status', cell: (r) => <Pill value={r.status} /> },
+    {
+      key: 'act',
+      header: '',
+      cell: (r) => (
+        <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          {r.requestId && r.requestId !== EMPTY_GUID && (
+            <Button size="xs" variant="ghost" onClick={() => setOpenCase(r.requestId)}>
+              Case
+            </Button>
+          )}
+          {r.status === 'pending' && (
+            <>
+              <Button size="xs" variant="outline" onClick={() => setDecision({ rec: r, action: 'approve' })}>
+                Approve
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => setDecision({ rec: r, action: 'modify' })}>
+                Modify
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => setDecision({ rec: r, action: 'defer' })}>
+                Defer
+              </Button>
+              <Button size="xs" variant="destructive" onClick={() => setDecision({ rec: r, action: 'reject' })}>
+                Reject
+              </Button>
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const auditCols: Column<AiAuditEvent>[] = [
+    { key: 't', header: 'Time', cell: (a) => <span className="whitespace-nowrap text-muted-foreground">{fmtDate(a.timestampUtc)}</span> },
+    { key: 'actor', header: 'Actor', cell: (a) => (a.actorName ? `${a.actorName}${a.actorRole ? ` (${humanize(a.actorRole)})` : ''}` : <span className="text-muted-foreground">System</span>) },
+    { key: 'action', header: 'Action', cell: (a) => <span className="font-medium">{humanize(a.action)}</span> },
+    { key: 'entity', header: 'Entity', hideSm: true, cell: (a) => humanize(a.entityType) },
+    { key: 'ai', header: 'AI', hideSm: true, cell: (a) => (a.isAiRelated ? <Pill tone="purple" label="AI" /> : null) },
+    { key: 'change', header: 'Change', hideSm: true, cell: (a) => (a.originalValue || a.newValue ? <span className="text-[11px]">{a.originalValue ?? '—'} → {a.newValue ?? '—'}</span> : '—') },
+  ];
 
   return (
     <AppShell>
-      <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* ── Top Bar ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-          <div>
-            <h1 className="font-heading text-xl sm:text-2xl font-extrabold text-foreground flex items-center gap-2">
-              <span>AI Governance, Transparency & Audit Log</span>
-              <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                EU AI Act & UN OCHA Compliant
-              </span>
-            </h1>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Human-in-the-loop verification oversight, model performance drift telemetry, and immutable audit trail
-            </p>
-          </div>
-        </div>
+      <OpsPage>
+        <PageHeader icon={ShieldCheck} title="AI Governance" subtitle="Every AI recommendation is advisory until a human approves, modifies, defers or rejects it." />
 
-        {/* ── 4 AI Health Metrics ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Model Engine</span>
-              <Cpu className="size-4 text-violet-500" />
+        {canReview ? (
+          <>
+            <StatGrid>
+              <StatTile label="Recommendations" icon={Bot} value={fmtNum(s?.total)} loading={statsQ.isLoading} />
+              <StatTile label="Approved" icon={CheckCircle2} tone="green" value={fmtNum(s?.approved)} loading={statsQ.isLoading} />
+              <StatTile label="Modified" icon={PencilLine} tone="amber" value={fmtNum(s?.modified)} loading={statsQ.isLoading} />
+              <StatTile label="Rejected" icon={XCircle} tone="red" value={fmtNum(s?.rejected)} loading={statsQ.isLoading} />
+              <StatTile label="Override rate" icon={Gauge} tone="orange" value={fmtPct(s?.overrideRate)} loading={statsQ.isLoading} hint="modified + rejected / decided" />
+              <StatTile
+                label="Avg confidence"
+                icon={Cpu}
+                tone="purple"
+                value={s ? fmtPct(pct01(s.avgConfidence), 0) : '—'}
+                loading={statsQ.isLoading}
+                hint={s ? `${fmtNum(s.fallbackCount)} rule-based fallbacks` : undefined}
+              />
+            </StatGrid>
+
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+              <Panel
+                title="Recommendations"
+                description="Approving or modifying applies the recommendation to the case atomically"
+                actions={<NativeSelect ariaLabel="Recommendation status" value={recStatus} onChange={setRecStatus} options={opts(['pending', 'approved', 'modified', 'rejected', 'deferred'], 'All statuses')} />}
+                bodyClassName="p-3"
+              >
+                <DataState query={recQ} empty={!recs.length} emptyTitle={recStatus === 'pending' ? 'Review queue is clear' : 'No recommendations'} emptyText="New AI recommendations appear here as requests are triaged.">
+                  <DataTable rows={recs} columns={recCols} rowKey={(r) => r.id} />
+                </DataState>
+              </Panel>
+              <Panel title="Decision outcomes" description="Human decisions on AI recommendations">
+                <DataState query={statsQ} empty={!s?.total}>
+                  {s && (
+                    <SimpleBars
+                      horizontal
+                      height={200}
+                      name="Recommendations"
+                      x="label"
+                      y="value"
+                      data={[
+                        { label: 'Approved', value: s.approved },
+                        { label: 'Modified', value: s.modified },
+                        { label: 'Rejected', value: s.rejected },
+                        { label: 'Deferred', value: s.deferred },
+                        { label: 'Pending', value: Math.max(0, s.total - s.approved - s.modified - s.rejected - s.deferred) },
+                      ]}
+                    />
+                  )}
+                </DataState>
+              </Panel>
             </div>
-            <p className="font-heading text-xl font-bold text-foreground mt-2">
-              ReliefNet v4.1
-            </p>
-            <span className="text-[10px] text-muted-foreground">Multimodal Triage Ensemble</span>
-          </div>
+          </>
+        ) : (
+          <NoAccess what="Reviewing AI recommendations requires the Case Manager or Emergency Coordinator role. The audit trail below remains available." />
+        )}
 
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Human Override Rate</span>
-              <UserCheck className="size-4 text-primary" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-2">
-              5.4%
-            </p>
-            <span className="text-[10px] text-emerald-600 font-medium">94.6% human agreement rate</span>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Inference Latency</span>
-              <Sparkles className="size-4 text-blue-500" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-2">
-              182 ms
-            </p>
-            <span className="text-[10px] text-blue-600 font-medium">Real-time edge triage</span>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Demographic Parity</span>
-              <Scale className="size-4 text-emerald-500" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-2">
-              99.1%
-            </p>
-            <span className="text-[10px] text-emerald-600 font-medium">Zero bias detected across districts</span>
-          </div>
-        </div>
-
-        {/* ── Governance Guardrails & Policy ── */}
-        <div className="grid lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-6 rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-            <h3 className="font-heading font-bold text-base text-foreground flex items-center gap-2">
-              <ShieldCheck className="size-4 text-emerald-500" />
-              <span>Safety Guardrails & Human-in-the-Loop Rules</span>
-            </h3>
-
-            <div className="space-y-3 text-xs divide-y divide-border/60">
-              <div className="pt-2 first:pt-0">
-                <p className="font-semibold text-foreground">Rule 1: Never Autonomous Denial</p>
-                <p className="text-muted-foreground mt-0.5">
-                  AI is strictly prohibited from rejecting or closing citizen aid requests autonomously. Any rejection or deferral requires human coordinator sign-off.
-                </p>
-              </div>
-
-              <div className="pt-3">
-                <p className="font-semibold text-foreground">Rule 2: Low-Confidence Auto-Escalation</p>
-                <p className="text-muted-foreground mt-0.5">
-                  Any request evaluated with confidence below 75% is immediately flagged for human manual review.
-                </p>
-              </div>
-
-              <div className="pt-3">
-                <p className="font-semibold text-foreground">Rule 3: Deterministic Explainability</p>
-                <p className="text-muted-foreground mt-0.5">
-                  Every AI priority assignment must generate transparent, plain-language reasoning citing extracted text evidence and geo-danger factors.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Regional Parity Telemetry */}
-          <div className="lg:col-span-6 rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
-            <h3 className="font-heading font-bold text-base text-foreground flex items-center gap-2">
-              <Scale className="size-4 text-primary" />
-              <span>Regional Fairness & Equity Check</span>
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Evaluates whether triage priority rates are strictly aligned with objective flood depth data rather than geographic bias.
-            </p>
-
-            <div className="space-y-3 pt-2 text-xs">
-              {[
-                { district: 'Colombo District', approvalRate: 95.2, status: 'Optimal' },
-                { district: 'Gampaha District', approvalRate: 94.8, status: 'Optimal' },
-                { district: 'Kalutara District', approvalRate: 96.0, status: 'Optimal' },
-                { district: 'Ratnapura District', approvalRate: 93.9, status: 'Optimal' },
-                { district: 'Batticaloa District', approvalRate: 95.1, status: 'Optimal' },
-              ].map((row, i) => (
-                <div key={i} className="flex items-center justify-between border-b border-border/50 pb-2">
-                  <span className="font-medium text-foreground">{row.district}</span>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-muted-foreground">{row.approvalRate}% Parity</span>
-                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600">
-                      {row.status}
-                    </span>
-                  </div>
+        <Panel
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <FileSearch className="size-4" /> Audit trail
+            </span>
+          }
+          description={canAudit ? `${fmtNum(auditTotal)} immutable events` : undefined}
+          actions={
+            canAudit && (
+              <FilterBar>
+                <TextInput aria-label="Action contains" placeholder="Action…" value={auditAction} onChange={(e) => (setAuditAction(e.target.value), setPage(1))} className="w-32" />
+                <TextInput aria-label="From date" type="date" value={from} onChange={(e) => (setFrom(e.target.value), setPage(1))} className="w-36" />
+                <TextInput aria-label="To date" type="date" value={to} onChange={(e) => (setTo(e.target.value), setPage(1))} className="w-36" />
+              </FilterBar>
+            )
+          }
+          bodyClassName="p-3"
+        >
+          {canAudit ? (
+            <DataState query={auditQ} empty={!audit.length} emptyTitle="No audit events" emptyText="No events match these filters.">
+              <DataTable rows={audit} columns={auditCols} rowKey={(a) => a.id} onRowClick={setAuditOpen} dense />
+              <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  Page {page} of {pages}
+                </span>
+                <div className="flex gap-1.5">
+                  <Button size="xs" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                    Previous
+                  </Button>
+                  <Button size="xs" variant="outline" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+                    Next
+                  </Button>
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
+              </div>
+            </DataState>
+          ) : (
+            <NoAccess what="The audit trail requires analytics access." />
+          )}
+        </Panel>
+      </OpsPage>
 
-        {/* ── Immutable Audit Log Table ── */}
-        <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs space-y-3 p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-3">
-            <div>
-              <h3 className="font-heading font-bold text-base text-foreground flex items-center gap-2">
-                <History className="size-4 text-primary" />
-                <span>Immutable Decision Audit Trail</span>
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Cryptographically signed event ledger capturing all automated decisions and human overrides
-              </p>
-            </div>
+      <RequestDetailSheet requestId={openCase} onOpenChange={(o) => !o && setOpenCase(null)} />
 
-            <select
-              value={filterAction}
-              onChange={(e) => setFilterAction(e.target.value)}
-              className="h-8 rounded-lg border border-border bg-[var(--surface)] px-2.5 text-xs text-foreground"
-            >
-              <option value="all">All Audit Actions</option>
-              <option value="ai_triage">AI Triage Evaluated</option>
-              <option value="human_override">Human Override</option>
-              <option value="status_change">Status Change</option>
-              <option value="resource_dispatch">Resource Dispatch</option>
-            </select>
-          </div>
+      {decision && (
+        <AiDecisionDialog
+          open
+          action={decision.action}
+          onOpenChange={(o) => !o && setDecision(null)}
+          pending={decide.isPending}
+          defaultPriority={(decision.rec.recommendedPriority as Priority) || 'medium'}
+          defaultScore={Math.round(decision.rec.urgencyScore)}
+          onSubmit={(v) => decide.mutate({ recId: decision.rec.id, action: decision.action, ...v })}
+        />
+      )}
 
-          <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold">
-                <tr>
-                  <th className="py-2.5 px-3">Event ID</th>
-                  <th className="py-2.5 px-3">Timestamp</th>
-                  <th className="py-2.5 px-3">Action</th>
-                  <th className="py-2.5 px-3">Target Entity</th>
-                  <th className="py-2.5 px-3">Actor / Agent</th>
-                  <th className="py-2.5 px-3">Details / Delta</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {filteredEvents.map((evt) => (
-                  <tr key={evt.id} className="hover:bg-[var(--surface)] transition-colors">
-                    <td className="py-3 px-3 font-mono font-semibold text-primary">{evt.id}</td>
-                    <td className="py-3 px-3 text-muted-foreground font-mono">
-                      {new Date(evt.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="rounded bg-[var(--surface)] border border-border px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-foreground">
-                        {evt.action.replace('_', ' ')}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-muted-foreground">{evt.entityId}</td>
-                    <td className="py-3 px-3 font-bold text-foreground">{evt.userName}</td>
-                    <td className="py-3 px-3 text-muted-foreground truncate max-w-xs">
-                      {evt.details ? JSON.stringify(evt.details) : 'Audit verification pass'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
+      <DetailSheet open={!!auditOpen} onOpenChange={(o) => !o && setAuditOpen(null)} title={auditOpen ? humanize(auditOpen.action) : ''} description={auditOpen ? fmtDate(auditOpen.timestampUtc) : undefined}>
+        {auditOpen && (
+          <>
+            <KV
+              items={[
+                ['Actor', auditOpen.actorName ?? 'System'],
+                ['Role', humanize(auditOpen.actorRole)],
+                ['Entity', humanize(auditOpen.entityType)],
+                ['Entity id', <span key="e" className="font-mono text-[11px]">{auditOpen.entityId ?? '—'}</span>],
+                ['Original value', auditOpen.originalValue ?? '—'],
+                ['New value', auditOpen.newValue ?? '—'],
+              ]}
+            />
+            {auditOpen.details && <p className="whitespace-pre-wrap rounded-lg bg-[var(--surface)] p-3 text-xs dark:bg-background">{auditOpen.details}</p>}
+          </>
+        )}
+      </DetailSheet>
     </AppShell>
   );
 }

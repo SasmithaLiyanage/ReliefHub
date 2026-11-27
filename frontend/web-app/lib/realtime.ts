@@ -82,6 +82,8 @@ export function setupRealtimeConnection(
 
   // 1. RequestCreated
   newConnection.on('RequestCreated', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'requests'] });
+    queryClient.invalidateQueries({ queryKey: ['ops', 'analytics'] });
     queryClient.invalidateQueries({ queryKey: ['requests'] });
     queryClient.invalidateQueries({ queryKey: ['assistanceRequests'] });
     queryClient.invalidateQueries({ queryKey: ['analyticsKpis'] });
@@ -94,6 +96,8 @@ export function setupRealtimeConnection(
 
   // 2. RequestStatusChanged
   newConnection.on('RequestStatusChanged', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'requests'] });
+    queryClient.invalidateQueries({ queryKey: ['ops', 'analytics'] });
     queryClient.invalidateQueries({ queryKey: ['requests'] });
     queryClient.invalidateQueries({ queryKey: ['assistanceRequests'] });
     queryClient.invalidateQueries({ queryKey: ['analyticsKpis'] });
@@ -105,6 +109,8 @@ export function setupRealtimeConnection(
 
   // 3. AiRecommendationCreated
   newConnection.on('AiRecommendationCreated', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'requests'] });
+    queryClient.invalidateQueries({ queryKey: ['ops', 'ai'] });
     queryClient.invalidateQueries({ queryKey: ['requests'] });
     queryClient.invalidateQueries({ queryKey: ['aiRecommendations'] });
     queryClient.invalidateQueries({ queryKey: ['aiStats'] });
@@ -116,6 +122,8 @@ export function setupRealtimeConnection(
 
   // 4. AiDecisionMade
   newConnection.on('AiDecisionMade', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'requests'] });
+    queryClient.invalidateQueries({ queryKey: ['ops', 'ai'] });
     queryClient.invalidateQueries({ queryKey: ['requests'] });
     queryClient.invalidateQueries({ queryKey: ['aiRecommendations'] });
     queryClient.invalidateQueries({ queryKey: ['aiAudit'] });
@@ -129,6 +137,7 @@ export function setupRealtimeConnection(
 
   // 5. InventoryChanged
   newConnection.on('InventoryChanged', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'logistics'] });
     queryClient.invalidateQueries({ queryKey: ['resources'] });
     queryClient.invalidateQueries({ queryKey: ['allocations'] });
     queryClient.invalidateQueries({ queryKey: ['depots'] });
@@ -140,6 +149,7 @@ export function setupRealtimeConnection(
 
   // 6. ShortageDetected
   newConnection.on('ShortageDetected', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'logistics'] });
     queryClient.invalidateQueries({ queryKey: ['resources'] });
     queryClient.invalidateQueries({ queryKey: ['allocations'] });
     toast.warning(
@@ -150,6 +160,8 @@ export function setupRealtimeConnection(
 
   // 7. ShelterOccupancyChanged
   newConnection.on('ShelterOccupancyChanged', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'shelters'] });
+    queryClient.invalidateQueries({ queryKey: ['ops', 'analytics'] });
     queryClient.invalidateQueries({ queryKey: ['shelters'] });
     queryClient.invalidateQueries({ queryKey: ['analyticsKpis'] });
     toast.info(
@@ -160,6 +172,8 @@ export function setupRealtimeConnection(
 
   // 8. AnnouncementPublished
   newConnection.on('AnnouncementPublished', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'comms'] });
+    queryClient.invalidateQueries({ queryKey: ['ops', 'notifications'] });
     queryClient.invalidateQueries({ queryKey: ['communications'] });
     queryClient.invalidateQueries({ queryKey: ['notifications'] });
     toast.warning(
@@ -170,6 +184,7 @@ export function setupRealtimeConnection(
 
   // 9. NotificationCreated
   newConnection.on('NotificationCreated', (payload: EventPayload) => {
+    queryClient.invalidateQueries({ queryKey: ['ops', 'notifications'] });
     queryClient.invalidateQueries({ queryKey: ['notifications'] });
     toast.info(String(payload?.title || 'You have a new operational notification'));
   });

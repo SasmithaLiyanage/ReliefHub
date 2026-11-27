@@ -1,328 +1,421 @@
 'use client';
 
-import { useState } from 'react';
+// Shelters — capacity board, facilities and household placement.
+// GET/POST/PUT /api/shelters, /{id}/facilities, /{id}/allocations, /{id}/check-in, /{id}/check-out.
+
+import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getShelters } from '@/lib/api';
+import { Accessibility, BedDouble, DoorOpen, Home, LogIn, LogOut, Phone, Plus, Trash2, Users } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
-import { Shelter } from '@/types';
-import {
-  Home, Users, MapPin, Phone, Plus, CheckCircle2, AlertTriangle,
-  Search, Filter, ShieldCheck, HeartPulse, Sparkles, Bed, Utensils
-} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useAuth } from '@/lib/auth';
+import { allows } from '@/lib/ops/permissions';
+import { partners, requests, shelters as api, type ShelterInput } from '@/lib/ops/api';
+import type { FacilityType, Shelter, ShelterAllocation, ShelterStatus } from '@/lib/ops/types';
+import { useCrisisScope } from '@/components/ops/crisis-scope';
+import { OPEN_STATUSES } from '@/components/ops/request-detail';
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription
-} from '@/components/ui/dialog';
-import { toast } from 'sonner';
+  DataState,
+  DetailSheet,
+  Field,
+  FilterBar,
+  FormDialog,
+  KV,
+  Meter,
+  NativeSelect,
+  OpsPage,
+  PageHeader,
+  Pill,
+  PrimaryButton,
+  SearchInput,
+  SectionTitle,
+  StatGrid,
+  StatTile,
+  TextInput,
+  fmtDate,
+  fmtNum,
+  fmtPct,
+  humanize,
+  opts,
+  useOpsMutation,
+} from '@/components/ops/kit';
+
+const STATUSES: ShelterStatus[] = ['open', 'full', 'planned', 'closed'];
+const FACILITIES: FacilityType[] = ['medical', 'water', 'food', 'sanitation', 'power', 'wheelchair', 'childcare', 'isolation', 'other'];
 
 export default function SheltersPage() {
-  const [search, setSearch] = useState('');
-  const [districtFilter, setDistrictFilter] = useState('all');
-  const [selectedShelter, setSelectedShelter] = useState<Shelter | null>(null);
-  const [checkInModalOpen, setCheckInModalOpen] = useState(false);
-  const [checkInCount, setCheckInCount] = useState(4);
-  const [headOfHousehold, setHeadOfHousehold] = useState('');
+  const { user } = useAuth();
+  const canManage = allows(user?.role, 'manageShelters');
+  const { crisisId } = useCrisisScope();
+  const [search, setSearch] = React.useState('');
+  const [status, setStatus] = React.useState('all');
+  const [district, setDistrict] = React.useState('all');
+  const [openId, setOpenId] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState<Shelter | 'new' | null>(null);
 
-  const { data: initialShelters = [], isLoading } = useQuery({
-    queryKey: ['shelters'],
-    queryFn: () => getShelters(),
+  const q = useQuery({
+    queryKey: ['ops', 'shelters', { crisisId, status }],
+    queryFn: () => api.list({ crisisEventId: crisisId || undefined, status: status === 'all' ? undefined : (status as ShelterStatus) }),
   });
-
-  const [shelters, setShelters] = useState<Shelter[] | null>(null);
-  const currentShelters = shelters || initialShelters;
-
-  const totalCapacity = currentShelters.reduce((acc, s) => acc + s.totalCapacity, 0);
-  const totalOccupancy = currentShelters.reduce((acc, s) => acc + s.currentOccupancy, 0);
-  const overallRate = totalCapacity > 0 ? Math.round((totalOccupancy / totalCapacity) * 100) : 0;
-
-  const filteredShelters = currentShelters.filter((s) => {
-    if (search && !s.name.toLowerCase().includes(search.toLowerCase())) return false;
-    if (districtFilter !== 'all' && s.location.district !== districtFilter) return false;
-    return true;
-  });
-
-  const handleConfirmCheckIn = () => {
-    if (!selectedShelter || !headOfHousehold) {
-      toast.error('Please enter Head of Household name');
-      return;
-    }
-
-    if (selectedShelter.currentOccupancy + checkInCount > selectedShelter.totalCapacity) {
-      toast.error('Shelter does not have enough remaining capacity');
-      return;
-    }
-
-    const updated = currentShelters.map((s) =>
-      s.id === selectedShelter.id
-        ? { ...s, currentOccupancy: s.currentOccupancy + checkInCount }
-        : s
-    );
-
-    setShelters(updated);
-    setCheckInModalOpen(false);
-    toast.success(`Checked in family of ${checkInCount} (${headOfHousehold}) into ${selectedShelter.name}`);
-  };
+  const all = React.useMemo(() => q.data ?? [], [q.data]);
+  const districts = [...new Set(all.map((s) => s.location?.district).filter(Boolean) as string[])].sort();
+  const rows = all.filter(
+    (s) => (district === 'all' || s.location?.district === district) && (!search.trim() || `${s.name} ${s.location?.address ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())),
+  );
+  const cap = all.reduce((n, s) => n + s.totalCapacity, 0);
+  const occ = all.reduce((n, s) => n + s.currentOccupancy, 0);
+  const selected = all.find((s) => s.id === openId) ?? null;
 
   return (
     <AppShell>
-      <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* ── Top Bar ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-          <div>
-            <h1 className="font-heading text-xl sm:text-2xl font-extrabold text-foreground flex items-center gap-2">
-              <span>Shelter Operations & Evacuation Centers</span>
-              <span className="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
-                {currentShelters.length} Shelters
-              </span>
-            </h1>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Live capacity monitoring, family registration, and facility management
-            </p>
-          </div>
+      <OpsPage>
+        <PageHeader
+          icon={Home}
+          title="Shelters"
+          subtitle="Capacity, facilities and household placement"
+          actions={
+            canManage && (
+              <PrimaryButton onClick={() => setEditing('new')}>
+                <Plus className="size-3.5" /> New shelter
+              </PrimaryButton>
+            )
+          }
+        />
 
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={() => {
-                setSelectedShelter(currentShelters[0] || null);
-                setCheckInModalOpen(true);
-              }}
-              className="brand-gradient text-white font-semibold text-xs shadow-sm"
-            >
-              <Plus className="size-3.5 mr-1.5" />
-              Check-In Displaced Family
-            </Button>
-          </div>
-        </div>
+        <StatGrid>
+          <StatTile label="Shelters" icon={Home} value={fmtNum(all.length)} loading={q.isLoading} />
+          <StatTile label="Open" icon={DoorOpen} tone="green" value={fmtNum(all.filter((s) => s.status === 'open').length)} loading={q.isLoading} />
+          <StatTile label="Full" icon={BedDouble} tone="orange" value={fmtNum(all.filter((s) => s.status === 'full').length)} loading={q.isLoading} />
+          <StatTile label="Occupants" icon={Users} tone="blue" value={fmtNum(occ)} loading={q.isLoading} hint={`of ${fmtNum(cap)} capacity`} />
+          <StatTile label="Beds free" icon={BedDouble} tone="green" value={fmtNum(all.reduce((n, s) => n + s.availableCapacity, 0))} loading={q.isLoading} />
+          <StatTile label="Occupancy" icon={Users} tone="amber" value={cap ? fmtPct((occ / cap) * 100, 0) : '—'} loading={q.isLoading} />
+        </StatGrid>
 
-        {/* ── 3 Summary KPI Meters ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Total Capacity</span>
-              <Bed className="size-4 text-primary" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-1">
-              {totalCapacity.toLocaleString()} <span className="text-xs text-muted-foreground font-normal">beds</span>
-            </p>
-            <p className="text-[10px] text-muted-foreground mt-1">Across Western, Sabaragamuwa & Eastern zones</p>
-          </div>
+        <FilterBar>
+          <SearchInput value={search} onChange={setSearch} placeholder="Search shelter or address…" />
+          <NativeSelect ariaLabel="Status" value={status} onChange={setStatus} options={opts(STATUSES, 'All statuses')} />
+          <NativeSelect ariaLabel="District" value={district} onChange={setDistrict} options={[{ value: 'all', label: 'All districts' }, ...districts.map((d) => ({ value: d, label: d }))]} />
+        </FilterBar>
 
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Current Occupancy</span>
-              <Users className="size-4 text-blue-500" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-1">
-              {totalOccupancy.toLocaleString()} <span className="text-xs text-muted-foreground font-normal">evacuees</span>
-            </p>
-            <p className="text-[10px] text-blue-600 font-medium mt-1">
-              {totalCapacity - totalOccupancy} remaining beds available
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">System Occupancy Load</span>
-              <ShieldCheck className="size-4 text-emerald-500" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-1">
-              {overallRate}%
-            </p>
-            <div className="h-1.5 w-full rounded-full bg-[var(--surface)] border mt-2 overflow-hidden">
-              <div
-                className={`h-full rounded-full ${
-                  overallRate > 85 ? 'bg-red-500' : 'bg-emerald-500'
-                }`}
-                style={{ width: `${overallRate}%` }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* ── Filters ── */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search shelter by name..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-8 pl-8 text-xs bg-card"
-            />
-          </div>
-
-          <select
-            value={districtFilter}
-            onChange={(e) => setDistrictFilter(e.target.value)}
-            className="h-8 rounded-lg border border-border bg-card px-2.5 text-xs text-foreground"
-          >
-            <option value="all">All Districts</option>
-            <option value="Colombo">Colombo</option>
-            <option value="Gampaha">Gampaha</option>
-            <option value="Ratnapura">Ratnapura</option>
-            <option value="Batticaloa">Batticaloa</option>
-          </select>
-        </div>
-
-        {/* ── Shelters Grid ── */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredShelters.map((s) => {
-            const occupancyPct = Math.round((s.currentOccupancy / s.totalCapacity) * 100);
-            const isFull = occupancyPct >= 95;
-            const isHigh = occupancyPct >= 80;
-
-            return (
-              <div
-                key={s.id}
-                className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4 flex flex-col justify-between hover:border-slate-400 transition-all"
-              >
-                <div>
+        <DataState query={q} empty={!rows.length} rows={6} emptyTitle="No shelters" emptyText={canManage ? 'Register the first shelter with “New shelter”.' : 'No shelters match these filters.'}>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {rows.map((s) => {
+              const pct = s.totalCapacity ? (s.currentOccupancy / s.totalCapacity) * 100 : 0;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setOpenId(s.id)}
+                  className="rounded-xl border border-border bg-card p-4 text-left shadow-sm transition hover:border-[var(--brand-orange)]"
+                >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h4 className="font-bold text-foreground text-sm font-heading">
-                        {s.name}
-                      </h4>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-                        <MapPin className="size-3.5 text-slate-400" />
-                        <span>{s.location.address} ({s.location.district})</span>
-                      </p>
+                    <div className="min-w-0">
+                      <p className="truncate font-heading text-sm font-semibold">{s.name}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">{[s.location?.address, s.location?.district].filter(Boolean).join(' · ') || '—'}</p>
                     </div>
-
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
-                        isFull
-                          ? 'bg-red-500/10 text-red-600'
-                          : isHigh
-                          ? 'bg-amber-500/10 text-amber-600'
-                          : 'bg-emerald-500/10 text-emerald-600'
-                      }`}
-                    >
-                      {isFull ? 'At Capacity' : `${occupancyPct}% Full`}
+                    <Pill value={s.status} />
+                  </div>
+                  <div className="mt-3 flex items-baseline justify-between text-xs">
+                    <span className="tabular-nums">
+                      <span className="text-lg font-bold text-[var(--navy)] dark:text-white">{fmtNum(s.currentOccupancy)}</span>
+                      <span className="text-muted-foreground"> / {fmtNum(s.totalCapacity)}</span>
                     </span>
+                    <span className="text-muted-foreground">{fmtNum(s.availableCapacity)} free</span>
                   </div>
-
-                  {/* Meter Bar */}
-                  <div className="mt-4 space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span className="text-muted-foreground">Capacity</span>
-                      <span className="font-mono font-semibold text-foreground">
-                        {s.currentOccupancy} / {s.totalCapacity} Beds
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-[var(--surface)] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          isFull ? 'bg-red-500' : isHigh ? 'bg-amber-500' : 'bg-primary'
-                        }`}
-                        style={{ width: `${occupancyPct}%` }}
-                      />
-                    </div>
+                  <div className="mt-1.5">
+                    <Meter value={pct} tone={pct >= 90 ? 'red' : pct >= 70 ? 'orange' : 'green'} />
                   </div>
-
-                  {/* Services & Facilities */}
-                  <div className="mt-4 space-y-1.5">
-                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                      Available Facilities
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {s.facilities.map((fac, idx) => (
-                        <span
-                          key={idx}
-                          className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[10px] font-medium text-muted-foreground border border-border"
-                        >
-                          {fac}
-                        </span>
-                      ))}
-                    </div>
+                  <div className="mt-3 flex flex-wrap gap-1">
+                    {s.isAccessible && <Pill tone="blue" label="Accessible" />}
+                    {s.facilities.slice(0, 4).map((f) => (
+                      <Pill key={f} tone="gray" value={f} />
+                    ))}
+                    {s.facilities.length > 4 && <Pill tone="gray" label={`+${s.facilities.length - 4}`} />}
                   </div>
+                </button>
+              );
+            })}
+          </div>
+        </DataState>
+      </OpsPage>
 
-                  {s.accessibilityFeatures && s.accessibilityFeatures.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-1">
-                      {s.accessibilityFeatures.map((acc, idx) => (
-                        <span
-                          key={idx}
-                          className="rounded-md bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400"
-                        >
-                          ♿ {acc}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
+      {selected && <ShelterSheet shelter={selected} canManage={canManage} crisisId={crisisId} onClose={() => setOpenId(null)} onEdit={() => setEditing(selected)} />}
+      {editing && <ShelterDialog shelter={editing === 'new' ? null : editing} crisisId={crisisId} onClose={() => setEditing(null)} />}
+    </AppShell>
+  );
+}
 
-                {/* Footer Actions */}
-                <div className="pt-3 border-t border-border flex items-center justify-between">
-                  <div className="text-xs">
-                    <p className="text-[10px] text-muted-foreground">Coordinator</p>
-                    <p className="font-bold text-foreground">{s.contactPerson}</p>
-                  </div>
+function ShelterSheet({ shelter: s, canManage, crisisId, onClose, onEdit }: { shelter: Shelter; canManage: boolean; crisisId: string; onClose: () => void; onEdit: () => void }) {
+  const facQ = useQuery({ queryKey: ['ops', 'shelters', 'facilities', s.id], queryFn: () => api.facilities(s.id) });
+  const allocQ = useQuery({ queryKey: ['ops', 'shelters', 'allocations', s.id], queryFn: () => api.allocations(s.id), enabled: canManage });
+  const [placing, setPlacing] = React.useState(false);
+  const [newFac, setNewFac] = React.useState<FacilityType>('water');
 
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      setSelectedShelter(s);
-                      setCheckInModalOpen(true);
-                    }}
-                  >
-                    Check In
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+  const upsert = useOpsMutation((v: { type: FacilityType; isAvailable: boolean; notes?: string }) => api.upsertFacility(s.id, v), { success: 'Facility saved' });
+  const remove = useOpsMutation((id: string) => api.deleteFacility(s.id, id), { success: 'Facility removed' });
+  const checkIn = useOpsMutation((a: ShelterAllocation) => api.checkIn(s.id, { allocationId: a.id, peopleCount: a.peopleCount }), { success: 'Household checked in' });
+  const checkOut = useOpsMutation((a: ShelterAllocation) => api.checkOut(s.id, a.id), { success: 'Household checked out' });
 
-        {/* ── Check-In Modal ── */}
-        {selectedShelter && (
-          <Dialog open={checkInModalOpen} onOpenChange={setCheckInModalOpen}>
-            <DialogContent className="max-w-md">
-              <DialogHeader>
-                <DialogTitle className="text-base font-heading font-bold text-foreground">
-                  Check-In Evacuees to {selectedShelter.name}
-                </DialogTitle>
-                <DialogDescription className="text-xs text-muted-foreground">
-                  Available space: {selectedShelter.totalCapacity - selectedShelter.currentOccupancy} beds remaining.
-                </DialogDescription>
-              </DialogHeader>
+  const facs = facQ.data ?? [];
+  const allocs = (allocQ.data ?? []).filter((a) => a.status === 'reserved' || a.status === 'checked_in');
+  const past = (allocQ.data ?? []).filter((a) => a.status !== 'reserved' && a.status !== 'checked_in');
 
-              <div className="space-y-4 pt-2 text-xs">
-                <div>
-                  <label className="font-semibold text-foreground">Head of Household Name *</label>
-                  <Input
-                    placeholder="e.g. Sunil Weerasinghe"
-                    value={headOfHousehold}
-                    onChange={(e) => setHeadOfHousehold(e.target.value)}
-                    className="mt-1 h-9 text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-semibold text-foreground">Number of Family Members Checking In</label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={selectedShelter.totalCapacity - selectedShelter.currentOccupancy}
-                    value={checkInCount}
-                    onChange={(e) => setCheckInCount(Number(e.target.value))}
-                    className="mt-1 h-9 text-xs font-mono"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <Button variant="outline" size="sm" onClick={() => setCheckInModalOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button size="sm" className="brand-gradient text-white font-semibold" onClick={handleConfirmCheckIn}>
-                    Confirm Check-In
-                  </Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
+  return (
+    <DetailSheet open onOpenChange={(o) => !o && onClose()} title={s.name} description={[s.location?.address, s.location?.district, s.location?.province].filter(Boolean).join(', ')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill value={s.status} />
+        {s.isAccessible && (
+          <Pill
+            tone="blue"
+            label={
+              <span className="inline-flex items-center gap-1">
+                <Accessibility className="size-3" /> Accessible
+              </span>
+            }
+          />
+        )}
+        {canManage && (
+          <div className="ml-auto flex gap-2">
+            <Button size="sm" variant="outline" onClick={onEdit}>
+              Edit
+            </Button>
+            <PrimaryButton onClick={() => setPlacing(true)} disabled={s.status === 'closed'}>
+              <LogIn className="size-3.5" /> Place household
+            </PrimaryButton>
+          </div>
         )}
       </div>
-    </AppShell>
+      <KV
+        cols={3}
+        items={[
+          ['Occupancy', `${fmtNum(s.currentOccupancy)} / ${fmtNum(s.totalCapacity)}`],
+          ['Available beds', fmtNum(s.availableCapacity)],
+          ['Contact', s.contactPerson || '—'],
+          [
+            'Phone',
+            s.contactPhone ? (
+              <a key="p" href={`tel:${s.contactPhone}`} className="inline-flex items-center gap-1 text-[var(--brand-orange)]">
+                <Phone className="size-3" /> {s.contactPhone}
+              </a>
+            ) : (
+              '—'
+            ),
+          ],
+          ['Services', s.services?.length ? s.services.join(', ') : '—'],
+          ['Accessibility', s.accessibilityFeatures?.length ? s.accessibilityFeatures.join(', ') : '—'],
+        ]}
+      />
+
+      <div className="space-y-2">
+        <SectionTitle
+          actions={
+            canManage && (
+              <div className="flex items-center gap-1.5">
+                <NativeSelect ariaLabel="Facility type" value={newFac} onChange={(v) => setNewFac(v as FacilityType)} options={opts(FACILITIES)} />
+                <Button size="xs" variant="outline" disabled={upsert.isPending} onClick={() => upsert.mutate({ type: newFac, isAvailable: true })}>
+                  <Plus className="size-3" /> Add
+                </Button>
+              </div>
+            )
+          }
+        >
+          Facilities
+        </SectionTitle>
+        <DataState query={facQ} empty={!facs.length} emptyTitle="No facilities recorded" rows={2}>
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {facs.map((f) => (
+              <li key={f.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="font-medium">{humanize(f.type)}</span>
+                <div className="flex items-center gap-2">
+                  {canManage ? (
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={f.isAvailable}
+                        onChange={(e) => upsert.mutate({ type: f.type, isAvailable: e.target.checked, notes: f.notes ?? undefined })}
+                        className="accent-[var(--brand-orange)]"
+                      />
+                      Available
+                    </label>
+                  ) : (
+                    <Pill value={f.isAvailable ? 'available' : 'unavailable'} />
+                  )}
+                  {canManage && (
+                    <Button size="icon-xs" variant="ghost" aria-label={`Remove ${f.type}`} disabled={remove.isPending} onClick={() => remove.mutate(f.id)}>
+                      <Trash2 className="size-3" />
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </DataState>
+      </div>
+
+      {canManage && (
+        <div className="space-y-2">
+          <SectionTitle>Households</SectionTitle>
+          <DataState query={allocQ} empty={!allocs.length} emptyTitle="No current households" rows={2}>
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {allocs.map((a) => (
+                <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <div>
+                    <p className="font-medium">
+                      {a.headOfHousehold} <span className="text-muted-foreground">· {a.peopleCount} people</span>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {a.status === 'checked_in' ? `Checked in ${fmtDate(a.checkedInAtUtc)}` : `Reserved ${fmtDate(a.allocatedAtUtc)}`}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Pill value={a.status} />
+                    {a.status === 'reserved' && (
+                      <Button size="xs" variant="outline" disabled={checkIn.isPending} onClick={() => checkIn.mutate(a)}>
+                        <LogIn className="size-3" /> Check in
+                      </Button>
+                    )}
+                    {a.status === 'checked_in' && (
+                      <Button size="xs" variant="outline" disabled={checkOut.isPending} onClick={() => checkOut.mutate(a)}>
+                        <LogOut className="size-3" /> Check out
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </DataState>
+          {past.length > 0 && <p className="text-[11px] text-muted-foreground">{past.length} past placement(s) (checked out or cancelled).</p>}
+        </div>
+      )}
+
+      {placing && <PlaceDialog shelter={s} crisisId={crisisId} onClose={() => setPlacing(false)} />}
+    </DetailSheet>
+  );
+}
+
+function PlaceDialog({ shelter, crisisId, onClose }: { shelter: Shelter; crisisId: string; onClose: () => void }) {
+  const reqQ = useQuery({
+    queryKey: ['ops', 'requests', 'list', { crisisId, category: 'shelter' }],
+    queryFn: () => requests.list({ crisisEventId: crisisId || undefined, category: 'shelter', pageSize: 200 }),
+  });
+  const [f, setF] = React.useState({ head: '', people: '1', requestId: '', needs: '', now: true });
+  const m = useOpsMutation(
+    () =>
+      api.reserve(shelter.id, {
+        headOfHousehold: f.head.trim(),
+        peopleCount: Number(f.people),
+        requestId: f.requestId || undefined,
+        specialNeeds: f.needs.split(',').map((x) => x.trim()).filter(Boolean),
+        checkInImmediately: f.now,
+      }),
+    { success: f.now ? 'Household checked in' : 'Beds reserved', onSuccess: onClose },
+  );
+  const open = (reqQ.data?.items ?? []).filter((r) => OPEN_STATUSES.includes(r.status));
+  return (
+    <FormDialog open onOpenChange={(o) => !o && onClose()} title={`Place household at ${shelter.name}`} description={`${fmtNum(shelter.availableCapacity)} beds available`} submitLabel={f.now ? 'Check in' : 'Reserve'} pending={m.isPending} onSubmit={() => m.mutate(undefined)}>
+      <div className="grid grid-cols-3 gap-3">
+        <Field label="Head of household *" htmlFor="pl-head" className="col-span-2">
+          <TextInput id="pl-head" required maxLength={120} value={f.head} onChange={(e) => setF({ ...f, head: e.target.value })} />
+        </Field>
+        <Field label="People *" htmlFor="pl-people">
+          <TextInput id="pl-people" type="number" min={1} max={Math.min(100, shelter.availableCapacity || 100)} required value={f.people} onChange={(e) => setF({ ...f, people: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Linked shelter request" htmlFor="pl-req" hint="Optional — links the placement to the citizen's case.">
+        <NativeSelect id="pl-req" className="w-full" value={f.requestId} onChange={(v) => setF({ ...f, requestId: v })} placeholder="None" options={open.map((r) => ({ value: r.id, label: `${r.referenceNumber} · ${r.citizenName}` }))} />
+      </Field>
+      <Field label="Special needs" htmlFor="pl-needs" hint="Comma separated">
+        <TextInput id="pl-needs" value={f.needs} onChange={(e) => setF({ ...f, needs: e.target.value })} placeholder="wheelchair, infant" />
+      </Field>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={f.now} onChange={(e) => setF({ ...f, now: e.target.checked })} className="accent-[var(--brand-orange)]" /> Check in immediately
+      </label>
+    </FormDialog>
+  );
+}
+
+function ShelterDialog({ shelter: s, crisisId, onClose }: { shelter: Shelter | null; crisisId: string; onClose: () => void }) {
+  const orgsQ = useQuery({ queryKey: ['ops', 'partners', 'organisations', 'active'], queryFn: () => partners.organisations({ isActive: true }), enabled: !s });
+  const [f, setF] = React.useState({
+    name: s?.name ?? '',
+    organisationId: s?.organisationId ?? '',
+    addressText: s?.location?.address ?? '',
+    district: s?.location?.district ?? '',
+    province: s?.location?.province ?? '',
+    latitude: s ? String(s.location?.lat ?? '') : '',
+    longitude: s ? String(s.location?.lng ?? '') : '',
+    capacity: s ? String(s.totalCapacity) : '',
+    status: (s?.status ?? 'open') as ShelterStatus,
+    isAccessible: s?.isAccessible ?? false,
+    contactPerson: s?.contactPerson ?? '',
+    contactPhone: s?.contactPhone ?? '',
+  });
+  const body: Omit<ShelterInput, 'organisationId'> = {
+    name: f.name.trim(),
+    crisisEventId: s?.crisisEventId ?? (crisisId || undefined),
+    addressText: f.addressText.trim(),
+    latitude: Number(f.latitude),
+    longitude: Number(f.longitude),
+    capacity: Number(f.capacity),
+    isAccessible: f.isAccessible,
+    status: f.status,
+    contactPerson: f.contactPerson.trim() || undefined,
+    contactPhone: f.contactPhone.trim() || undefined,
+    district: f.district.trim() || undefined,
+    province: f.province.trim() || undefined,
+  };
+  const m = useOpsMutation(() => (s ? api.update(s.id, body) : api.create({ ...body, organisationId: f.organisationId })), {
+    success: s ? 'Shelter updated' : 'Shelter registered',
+    onSuccess: onClose,
+  });
+  return (
+    <FormDialog open wide onOpenChange={(o) => !o && onClose()} title={s ? `Edit ${s.name}` : 'Register shelter'} pending={m.isPending} onSubmit={() => m.mutate(undefined)}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Name *" htmlFor="sh-name">
+          <TextInput id="sh-name" required maxLength={200} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        </Field>
+        {!s ? (
+          <Field label="Operating organisation *" htmlFor="sh-org">
+            <NativeSelect id="sh-org" className="w-full" required value={f.organisationId} onChange={(v) => setF({ ...f, organisationId: v })} placeholder="Select…" options={(orgsQ.data ?? []).map((o) => ({ value: o.id, label: o.name }))} />
+          </Field>
+        ) : (
+          <Field label="Status" htmlFor="sh-status">
+            <NativeSelect id="sh-status" className="w-full" value={f.status} onChange={(v) => setF({ ...f, status: v as ShelterStatus })} options={opts(STATUSES)} />
+          </Field>
+        )}
+        <Field label="Address *" htmlFor="sh-addr" className="sm:col-span-2">
+          <TextInput id="sh-addr" required value={f.addressText} onChange={(e) => setF({ ...f, addressText: e.target.value })} />
+        </Field>
+        <Field label="District" htmlFor="sh-dist">
+          <TextInput id="sh-dist" value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} />
+        </Field>
+        <Field label="Province" htmlFor="sh-prov">
+          <TextInput id="sh-prov" value={f.province} onChange={(e) => setF({ ...f, province: e.target.value })} />
+        </Field>
+        <Field label="Latitude *" htmlFor="sh-lat">
+          <TextInput id="sh-lat" type="number" step="any" required value={f.latitude} onChange={(e) => setF({ ...f, latitude: e.target.value })} />
+        </Field>
+        <Field label="Longitude *" htmlFor="sh-lng">
+          <TextInput id="sh-lng" type="number" step="any" required value={f.longitude} onChange={(e) => setF({ ...f, longitude: e.target.value })} />
+        </Field>
+        <Field label="Capacity (beds) *" htmlFor="sh-cap">
+          <TextInput id="sh-cap" type="number" min={0} max={100000} required value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} />
+        </Field>
+        {!s && (
+          <Field label="Status" htmlFor="sh-status2">
+            <NativeSelect id="sh-status2" className="w-full" value={f.status} onChange={(v) => setF({ ...f, status: v as ShelterStatus })} options={opts(STATUSES)} />
+          </Field>
+        )}
+        <Field label="Contact person" htmlFor="sh-cp">
+          <TextInput id="sh-cp" maxLength={120} value={f.contactPerson} onChange={(e) => setF({ ...f, contactPerson: e.target.value })} />
+        </Field>
+        <Field label="Contact phone" htmlFor="sh-phone">
+          <TextInput id="sh-phone" type="tel" maxLength={40} value={f.contactPhone} onChange={(e) => setF({ ...f, contactPhone: e.target.value })} />
+        </Field>
+      </div>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={f.isAccessible} onChange={(e) => setF({ ...f, isAccessible: e.target.checked })} className="accent-[var(--brand-orange)]" /> Wheelchair accessible
+      </label>
+    </FormDialog>
   );
 }
