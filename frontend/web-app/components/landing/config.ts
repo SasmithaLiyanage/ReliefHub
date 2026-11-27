@@ -41,7 +41,7 @@ export const ROUTES = {
   getHelp: '/citizen',
   volunteer: '/register',
   login: '/login',
-  getStarted: '/register',
+  getStarted: '/login',
   shelters: '/shelters',
   dashboard: '/dashboard',
   cases: '/cases',

@@ -117,16 +117,45 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
 
-  // Restore a real session saved by `signIn` (browser storage is only readable after hydration).
+  // Restore a real session saved by `signIn`, or hydrate from httpOnly session cookies via /api/auth/me.
   useEffect(() => {
     const stored = readStoredUser();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
     if (stored) {
       if (!stored.name) {
         stored.name = stored.email ? stored.email.split('@')[0] : 'User';
       }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
       setUser(stored);
+      return;
     }
+
+    let cancelled = false;
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = (await res.json()) as { user?: User };
+        return data.user ?? null;
+      })
+      .then((me) => {
+        if (cancelled || !me) return;
+        if (!me.name) {
+          me.name = me.email ? me.email.split('@')[0] : 'User';
+        }
+        try {
+          window.localStorage.setItem('auth_user', JSON.stringify(me));
+          window.dispatchEvent(new Event('storage'));
+        } catch {
+          /* ignore storage errors */
+        }
+        setUser(me);
+      })
+      .catch(() => {
+        /* unauthenticated */
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = useCallback((role: UserRole) => {

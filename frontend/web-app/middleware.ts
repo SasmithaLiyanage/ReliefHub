@@ -84,15 +84,8 @@ export async function middleware(req: NextRequest) {
   const isAuthenticated = tokenInfo.valid && !tokenInfo.isExpired;
   const currentRole = tokenInfo.role || userRole;
 
-  // Handle public pages when authenticated
+  // Allow public landing & auth pages (even if already signed in, so users can switch accounts or re-login)
   if (PUBLIC_PATHS.includes(pathname)) {
-    if (isAuthenticated && currentRole && (pathname === '/login' || pathname === '/register')) {
-      const home = ROLE_HOME_ROUTE[currentRole] || '/dashboard';
-      const redirectRes = NextResponse.redirect(new URL(home, req.url));
-      applyCookies(redirectRes, refreshedTokens);
-      return redirectRes;
-    }
-
     const nextRes = NextResponse.next();
     applyCookies(nextRes, refreshedTokens);
     return nextRes;

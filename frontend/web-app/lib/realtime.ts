@@ -75,7 +75,7 @@ export function setupRealtimeConnection(
       },
     })
     .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-    .configureLogging(LogLevel.Error);
+    .configureLogging(LogLevel.None);
 
   const newConnection = builder.build();
   connection = newConnection;

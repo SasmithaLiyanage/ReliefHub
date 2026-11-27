@@ -756,7 +756,7 @@ public partial class VolunteerService : IVolunteerService
                 ip: ip, ct: innerCt);
 
             await _events.PublishAsync(
-                new AiRecommendationCreatedEvent(rec.Id, rec.Type, rec.RequestId, rec.TargetEntityId, rec.ConfidenceScore, now),
+                new Events.AiRecommendationCreatedEvent(rec.Id, rec.Type, rec.RequestId, rec.TargetEntityId, rec.ConfidenceScore, now),
                 innerCt);
 
             await _uow.SaveChangesAsync(innerCt);

@@ -156,6 +156,7 @@ export async function loginWithPassword(email: string, password: string, remembe
   const s = store(remember);
   s.setItem(KEYS.user, JSON.stringify(user));
   s.setItem(KEYS.expires, data.expiresAtUtc);
+  window.dispatchEvent(new Event('storage'));
   return user;
 }
 
@@ -231,16 +232,21 @@ export function getAccessToken(): string | null {
   return sessionStore()?.getItem(KEYS.access) ?? null;
 }
 
+function hasRoleCookie(): boolean {
+  if (typeof document === 'undefined') return false;
+  return /(?:^|;\s*)user_role=/.test(document.cookie);
+}
+
 /** True when a real (API) session exists – demo role users have none. */
 export function hasRealSession(): boolean {
-  return getAccessToken() !== null;
+  return getAccessToken() !== null || readStoredUser() !== null || hasRoleCookie();
 }
 
 let refreshing: Promise<boolean> | null = null;
 
 /**
- * Exchanges the stored refresh token for a new token pair via
- * `POST /auth/refresh`. Concurrent callers share one request. Returns false
+ * Exchanges the stored refresh token (or httpOnly refresh_token cookie via /api/auth/refresh)
+ * for a new token pair. Concurrent callers share one request. Returns false
  * (and clears the session) when the refresh token is missing or rejected.
  */
 export function refreshSession(): Promise<boolean> {
@@ -248,18 +254,35 @@ export function refreshSession(): Promise<boolean> {
   refreshing = (async () => {
     const s = sessionStore();
     const refreshToken = s?.getItem(KEYS.refresh);
-    if (!s || !refreshToken) return false;
     try {
-      const res = await fetch(`${API_BASE}/auth/refresh`, {
+      if (s && refreshToken) {
+        const res = await fetch(`${API_BASE}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (!res.ok) {
+          clearAll();
+          return false;
+        }
+        persist((await res.json()) as ApiAuthResponse, s === window.localStorage);
+        return true;
+      }
+
+      const res = await fetch('/api/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
       });
       if (!res.ok) {
         clearAll();
         return false;
       }
-      persist((await res.json()) as ApiAuthResponse, s === window.localStorage);
+      const data = (await res.json()) as { user?: ApiUser; expiresAtUtc?: string };
+      if (data.user) {
+        const targetStore = window.localStorage.getItem(KEYS.user) ? window.localStorage : window.sessionStorage;
+        targetStore.setItem(KEYS.user, JSON.stringify(toUser(data.user)));
+        if (data.expiresAtUtc) targetStore.setItem(KEYS.expires, data.expiresAtUtc);
+      }
       return true;
     } catch {
       return false; // offline – keep the session, the caller reports the error
