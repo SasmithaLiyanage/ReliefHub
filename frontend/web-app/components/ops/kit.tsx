@@ -653,15 +653,15 @@ export function DetailSheet({
   children: React.ReactNode;
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-xl data-[side=right]:sm:max-w-xl">
-        <SheetHeader className="border-b border-border p-5 pr-12">
-          <SheetTitle className="font-heading text-base">{title}</SheetTitle>
-          {description && <SheetDescription className="text-xs">{description}</SheetDescription>}
-        </SheetHeader>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[88vh] w-full max-w-[calc(100%-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-2xl">
+        <DialogHeader className="border-b border-border p-5 pr-12">
+          <DialogTitle className="font-heading text-base">{title}</DialogTitle>
+          {description && <DialogDescription className="text-xs">{description}</DialogDescription>}
+        </DialogHeader>
         <div className="space-y-5 p-5">{children}</div>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
 
