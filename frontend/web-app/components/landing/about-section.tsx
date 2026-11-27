@@ -4,124 +4,91 @@ import { motion, useInView, useScroll, useTransform } from 'motion/react';
 import { useRef } from 'react';
 import { Building2, HandHeart, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { EASE_OUT } from './config';
+import { ABOUT_IMAGES } from './gallery';
 import { Eyebrow, Reveal, SplitWords } from './motion-primitives';
 
-const NODES = [
-  { label: 'Communities', sub: 'Request aid & find shelter', icon: Users, x: 26, y: 17 },
-  { label: 'Volunteers', sub: 'Matched to field tasks', icon: HandHeart, x: 74, y: 33 },
-  { label: 'Relief organisations', sub: 'Shared operational picture', icon: Building2, x: 34, y: 84 },
+const GROUPS = [
+  { label: 'Communities', sub: 'Request aid & find shelter', icon: Users },
+  { label: 'Volunteers', sub: 'Matched to field tasks', icon: HandHeart },
+  { label: 'Relief organisations', sub: 'Shared operational picture', icon: Building2 },
 ] as const;
 
-/** Layered "network" composition: ReliefHub at the centre linking the three groups it serves. */
-function NetworkVisual() {
+/** Documentary photo composition: the people ReliefHub serves, with the three groups it connects. */
+function AboutVisual() {
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] });
-  const innerY = useTransform(scrollYProgress, [0, 1], [-40, 40]);
-  const innerScale = useTransform(scrollYProgress, [0, 0.5, 1], [1.08, 1, 1.04]);
+  const photoY = useTransform(scrollYProgress, [0, 1], ['-6%', '6%']);
+  const insetY = useTransform(scrollYProgress, [0, 1], [50, -50]);
   const chipY = useTransform(scrollYProgress, [0, 1], [60, -60]);
   const revealed = useInView(ref, { once: true, amount: 0.25 });
+  const { main, inset } = ABOUT_IMAGES;
 
   return (
-    <div ref={ref} className="relative">
-      <motion.div
+    <div ref={ref} className="relative pb-10 sm:pb-0">
+      <motion.figure
         initial={{ clipPath: 'inset(100% 0% 0% 0%)' }}
         animate={revealed ? { clipPath: 'inset(0% 0% 0% 0%)' } : undefined}
         transition={{ duration: 1.4, ease: EASE_OUT }}
         className="relative aspect-[4/4.4] w-full overflow-hidden rounded-[32px] bg-[#14152E] motion-reduce:[clip-path:none!important]"
       >
-        <motion.div
-          style={{ y: innerY, scale: innerScale }}
-          className="absolute -inset-10 motion-reduce:[transform:none!important]"
-        >
-          <div className="landing-grid absolute inset-0 opacity-[0.14]" />
-          <div className="absolute left-1/2 top-1/2 size-[70%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(226,98,14,0.35),transparent_65%)] blur-2xl" />
-        </motion.div>
+        <motion.img
+          src={main.src}
+          srcSet={main.srcSet}
+          sizes="(min-width: 1024px) 46vw, 92vw"
+          width={main.width}
+          height={main.height}
+          alt={main.alt}
+          loading="lazy"
+          decoding="async"
+          style={{ y: photoY, objectPosition: main.position }}
+          className="absolute inset-x-0 -top-[8%] h-[116%] w-full object-cover motion-reduce:[transform:none!important]"
+        />
+        <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-[#14152E]/90 via-[#14152E]/15 to-transparent" />
 
-        {/* connection lines */}
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
-          <defs>
-            <linearGradient id="about-line" x1="0" x2="1" y1="0" y2="1">
-              <stop offset="0%" stopColor="#E52020" />
-              <stop offset="100%" stopColor="#E2620E" />
-            </linearGradient>
-          </defs>
-          {NODES.map((n, i) => (
-            <g key={n.label}>
-              <motion.line
-                x1={50}
-                y1={52}
-                x2={n.x}
-                y2={n.y}
-                stroke="rgba(255,255,255,0.14)"
-                strokeWidth={0.35}
-                vectorEffect="non-scaling-stroke"
-                initial={{ pathLength: 0 }}
-                animate={revealed ? { pathLength: 1 } : undefined}
-                transition={{ duration: 1.2, ease: EASE_OUT, delay: 0.7 + i * 0.15 }}
-              />
-              <line
-                x1={50}
-                y1={52}
-                x2={n.x}
-                y2={n.y}
-                stroke="url(#about-line)"
-                strokeWidth={1.5}
-                vectorEffect="non-scaling-stroke"
-                strokeDasharray="4 10"
-                className="landing-dash"
-                style={{ animationDelay: `${i * -0.6}s` }}
-              />
-            </g>
-          ))}
-        </svg>
-
-        {/* hub */}
-        <div className="absolute left-1/2 top-[52%] -translate-x-1/2 -translate-y-1/2">
-          <span className="landing-ripple absolute inset-0 rounded-full border border-[var(--brand-orange)]/50" />
-          <span
-            className="landing-ripple absolute inset-0 rounded-full border border-[var(--brand-orange)]/50"
-            style={{ animationDelay: '1.2s' }}
-          />
-          <motion.div
-            initial={{ scale: 0.6, opacity: 0 }}
-            animate={revealed ? { scale: 1, opacity: 1 } : undefined}
-            transition={{ duration: 0.9, ease: EASE_OUT, delay: 0.5 }}
-            className="relative grid size-24 place-items-center rounded-full brand-gradient shadow-[0_0_60px_-5px_rgba(226,98,14,0.7)] sm:size-28"
-          >
-            <span className="font-heading text-sm font-bold text-white sm:text-base">ReliefHub</span>
-          </motion.div>
-        </div>
-
-        {/* nodes */}
-        {NODES.map((n, i) => (
-          <motion.div
-            key={n.label}
-            initial={{ opacity: 0, scale: 0.85 }}
-            animate={revealed ? { opacity: 1, scale: 1 } : undefined}
-            transition={{ duration: 0.8, ease: EASE_OUT, delay: 1 + i * 0.15 }}
-            className="absolute -translate-x-1/2 -translate-y-1/2"
-            style={{ left: `${n.x}%`, top: `${n.y}%` }}
-          >
-            <div
-              className="landing-float flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.07] p-2 pr-3.5 backdrop-blur-md"
-              style={{ animationDelay: `${i * -2}s` }}
+        {/* the three groups ReliefHub connects */}
+        <ul className="absolute inset-x-3 bottom-3 grid grid-cols-3 gap-1.5 sm:inset-x-6 sm:bottom-6 sm:gap-2">
+          {GROUPS.map((g, i) => (
+            <motion.li
+              key={g.label}
+              initial={{ opacity: 0, y: 14 }}
+              animate={revealed ? { opacity: 1, y: 0 } : undefined}
+              transition={{ duration: 0.8, ease: EASE_OUT, delay: 0.9 + i * 0.12 }}
+              className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-[#14152E]/45 px-2.5 py-2 backdrop-blur-md sm:rounded-2xl sm:p-2 sm:pr-3"
             >
-              <span className="grid size-9 place-items-center rounded-xl bg-white/10 text-[var(--brand-orange)]">
-                <n.icon className="size-4.5" />
+              <span className="hidden size-9 shrink-0 place-items-center rounded-xl bg-white/10 text-[var(--brand-orange)] lg:grid">
+                <g.icon className="size-4.5" />
               </span>
-              <span className="whitespace-nowrap">
-                <span className="block text-[13px] font-semibold text-white">{n.label}</span>
-                <span className="hidden text-[11px] text-white/55 sm:block">{n.sub}</span>
+              <span className="min-w-0">
+                <span className="block text-[12px] font-semibold leading-tight text-white sm:text-[13px]">{g.label}</span>
+                <span className="hidden text-[11px] leading-tight text-white/60 sm:block">{g.sub}</span>
               </span>
-            </div>
-          </motion.div>
-        ))}
+            </motion.li>
+          ))}
+        </ul>
+      </motion.figure>
+
+      {/* inset photograph */}
+      <motion.div
+        style={{ y: insetY }}
+        className="absolute -left-3 -top-8 hidden w-[34%] overflow-hidden rounded-3xl border-[6px] border-[var(--surface)] shadow-[0_30px_60px_-25px_rgba(34,35,74,0.45)] motion-reduce:[transform:none!important] sm:block lg:-left-10"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- pre-optimised WebP with srcset (public/images/gallery) */}
+        <img
+          src={inset.src}
+          width={inset.width}
+          height={inset.height}
+          alt={inset.alt}
+          loading="lazy"
+          decoding="async"
+          className="aspect-square w-full object-cover"
+          style={{ objectPosition: inset.position }}
+        />
       </motion.div>
 
       {/* floating chip, offset parallax */}
       <motion.div
         style={{ y: chipY }}
-        className="motion-reduce:[transform:none!important] absolute -bottom-8 right-4 hidden w-64 rounded-2xl border border-[var(--border-brand)] bg-white p-4 shadow-[0_30px_60px_-25px_rgba(34,35,74,0.35)] sm:block lg:-right-8"
+        className="motion-reduce:[transform:none!important] absolute -top-6 right-4 hidden w-64 rounded-2xl border border-[var(--border-brand)] bg-white p-4 shadow-[0_30px_60px_-25px_rgba(34,35,74,0.35)] sm:block lg:-right-8"
       >
         <div className="flex items-center gap-2 text-xs font-semibold text-[var(--navy)]">
           <ShieldCheck className="size-4 text-[var(--priority-low)]" />
@@ -144,7 +111,7 @@ export function AboutSection() {
       />
       <div className="relative mx-auto grid max-w-[1320px] items-center gap-16 px-5 sm:px-8 lg:grid-cols-12 lg:gap-20">
         <div className="lg:col-span-6">
-          <NetworkVisual />
+          <AboutVisual />
         </div>
 
         <div className="lg:col-span-6">

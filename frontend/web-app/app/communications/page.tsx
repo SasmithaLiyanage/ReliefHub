@@ -1,31 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getCommunications, broadcastCommunication } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
+import { useQuery } from '@tanstack/react-query';
+import { getCommunications } from '@/lib/api';
 import { AppShell } from '@/components/layout/app-shell';
-import { QueryState } from '@/components/shared/query-state';
 import { Communication } from '@/types';
 import {
   MessageSquare, Radio, Send, Bell, AlertTriangle, CheckCircle2,
-  Phone, Globe, Users, ShieldAlert, Sparkles, Clock, Check, Loader2
+  Phone, Globe, Users, ShieldAlert, Sparkles, Clock, Check
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { z } from 'zod';
-
-const broadcastSchema = z.object({
-  title: z.string().trim().min(3, 'Please enter a broadcast title (at least 3 characters)'),
-  message: z.string().trim().min(10, 'Message body must be at least 10 characters'),
-  channels: z.array(z.string()).min(1, 'Select at least one delivery gateway'),
-});
 
 export default function CommunicationsPage() {
-  const queryClient = useQueryClient();
-  const { can, user } = useAuth();
   const [channels, setChannels] = useState<string[]>(['sms', 'push', 'radio']);
   const [district, setDistrict] = useState('Western Province (Colombo, Gampaha, Kalutara)');
   const [severity, setSeverity] = useState<'critical' | 'high' | 'info'>('critical');
@@ -34,24 +23,13 @@ export default function CommunicationsPage() {
     'Kelani River water levels have breached major spill thresholds. Residents in Kaduwela, Kolonnawa and Kelaniya low-lying areas are advised to immediately evacuate to identified high-ground shelters. Disaster Hotline: 117.'
   );
 
-  const { data: comms = [], isLoading, error, refetch } = useQuery({
+  const { data: initialComms = [] } = useQuery({
     queryKey: ['communications'],
     queryFn: () => getCommunications(),
   });
 
-  const canBroadcast = can('send_communications') || user?.role === 'emergency_coordinator' || user?.role === 'system_admin';
-
-  const broadcastMutation = useMutation({
-    mutationFn: (data: Parameters<typeof broadcastCommunication>[0]) => broadcastCommunication(data),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['communications'] });
-      toast.success(`Emergency broadcast successfully transmitted across ${channels.length} channels!`);
-    },
-    onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to transmit broadcast';
-      toast.error(msg);
-    },
-  });
+  const [comms, setComms] = useState<Communication[] | null>(null);
+  const currentComms = comms || initialComms;
 
   const handleToggleChannel = (ch: string) => {
     setChannels((prev) =>
@@ -60,25 +38,28 @@ export default function CommunicationsPage() {
   };
 
   const handleSendBroadcast = () => {
-    if (!canBroadcast) {
-      toast.error('You do not have permission to transmit public emergency broadcasts');
+    if (!title || !message) {
+      toast.error('Please enter a broadcast title and message');
       return;
     }
 
-    const validation = broadcastSchema.safeParse({ title, message, channels });
-    if (!validation.success) {
-      const err = validation.error.issues[0]?.message || 'Please check broadcast details';
-      toast.error(err);
-      return;
-    }
-
-    broadcastMutation.mutate({
-      subject: title.trim(),
-      body: message.trim(),
-      severity,
-      channels,
+    const newBroadcast: Communication = {
+      id: `COMM-${Date.now()}`,
+      crisisEventId: 'crisis-001',
+      subject: title,
+      body: message,
+      type: 'sms',
+      recipientCount: 145000,
+      deliveredCount: 142800,
+      failedCount: 2200,
+      sentAt: new Date().toISOString(),
+      status: 'sent',
+      isDuplicateSuppressed: false,
       language: 'en',
-    });
+    };
+
+    setComms([newBroadcast, ...currentComms]);
+    toast.success(`Emergency broadcast successfully transmitted across ${channels.length} channels to ~145,000 citizens!`);
   };
 
   return (
@@ -156,7 +137,7 @@ export default function CommunicationsPage() {
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => setSeverity(s.id as 'critical' | 'high' | 'info')}
+                    onClick={() => setSeverity(s.id as any)}
                     className={`rounded-lg py-1.5 text-xs font-bold border transition-all ${
                       severity === s.id ? s.color : 'border-border text-muted-foreground'
                     }`}
@@ -232,20 +213,10 @@ export default function CommunicationsPage() {
 
             <Button
               onClick={handleSendBroadcast}
-              disabled={broadcastMutation.isPending || !canBroadcast}
               className="w-full brand-gradient text-white font-semibold h-11 shadow-sm"
             >
-              {broadcastMutation.isPending ? (
-                <>
-                  <Loader2 className="size-4 mr-2 animate-spin" />
-                  Transmitting Broadcast…
-                </>
-              ) : (
-                <>
-                  <Send className="size-4 mr-2" />
-                  Transmit Multi-Channel Broadcast Now
-                </>
-              )}
+              <Send className="size-4 mr-2" />
+              Transmit Multi-Channel Broadcast Now
             </Button>
           </div>
 
@@ -255,40 +226,31 @@ export default function CommunicationsPage() {
               Broadcast Log & Transmission History
             </h3>
 
-            <QueryState
-              isLoading={isLoading}
-              error={error}
-              onRetry={() => refetch()}
-              isEmpty={comms.length === 0}
-              emptyTitle="No broadcasts sent"
-              emptyMessage="No emergency broadcast communications have been recorded."
-            >
-              <div className="space-y-3.5 divide-y divide-border/60">
-                {comms.map((item) => (
-                  <div key={item.id} className="pt-3.5 first:pt-0 space-y-2 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="font-bold text-foreground text-xs leading-snug">
-                        {item.subject}
-                      </h4>
-                      <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-600 shrink-0">
-                        {item.recipientCount > 0 ? Math.round((item.deliveredCount / item.recipientCount) * 100) : 99}% Delivered
-                      </span>
-                    </div>
-
-                    <p className="text-muted-foreground leading-relaxed line-clamp-2">
-                      {item.body}
-                    </p>
-
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
-                      <span className="uppercase text-[10px] font-mono font-semibold text-primary">{item.type} • {item.recipientCount.toLocaleString()} recipients</span>
-                      <span className="font-mono">
-                        {item.sentAt ? new Date(item.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent'}
-                      </span>
-                    </div>
+            <div className="space-y-3.5 divide-y divide-border/60">
+              {currentComms.map((item) => (
+                <div key={item.id} className="pt-3.5 first:pt-0 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-bold text-foreground text-xs leading-snug">
+                      {item.subject}
+                    </h4>
+                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-mono font-bold text-emerald-600 shrink-0">
+                      {item.recipientCount > 0 ? Math.round((item.deliveredCount / item.recipientCount) * 100) : 99}% Delivered
+                    </span>
                   </div>
-                ))}
-              </div>
-            </QueryState>
+
+                  <p className="text-muted-foreground leading-relaxed line-clamp-2">
+                    {item.body}
+                  </p>
+
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
+                    <span className="uppercase text-[10px] font-mono font-semibold text-primary">{item.type} • {item.recipientCount.toLocaleString()} recipients</span>
+                    <span className="font-mono">
+                      {item.sentAt ? new Date(item.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

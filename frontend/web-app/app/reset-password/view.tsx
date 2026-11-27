@@ -1,7 +1,8 @@
 'use client';
 
 import { KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
-import { AuthShowcase, LOGIN_SHOWCASE } from '@/components/auth/login-showcase';
+import { AuthShowcase } from '@/components/auth/login-showcase';
+import { AUTH_IMAGES } from '@/components/landing/gallery';
 import { ResetPasswordForm } from '@/components/auth/reset-password-form';
 import { RespectReducedMotion } from '@/components/landing/reduced-motion';
 
@@ -20,7 +21,7 @@ export default function ResetPasswordView() {
             { icon: KeyRound, label: 'One-time link' },
             { icon: ShieldCheck, label: 'Sessions revoked' },
           ]}
-          image={LOGIN_SHOWCASE.image}
+          image={AUTH_IMAGES.resetPassword}
         />
         <main className="relative flex items-start justify-center px-5 py-10 sm:px-10 sm:py-14 lg:items-center lg:py-16">
           <div

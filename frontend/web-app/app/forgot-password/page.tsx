@@ -1,7 +1,8 @@
 'use client';
 
 import { KeyRound, MailCheck, ShieldCheck } from 'lucide-react';
-import { AuthShowcase, LOGIN_SHOWCASE } from '@/components/auth/login-showcase';
+import { AuthShowcase } from '@/components/auth/login-showcase';
+import { AUTH_IMAGES } from '@/components/landing/gallery';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password-form';
 import { RespectReducedMotion } from '@/components/landing/reduced-motion';
 
@@ -23,7 +24,7 @@ export default function ForgotPasswordPage() {
             { icon: KeyRound, label: 'Single-use & time-limited' },
             { icon: ShieldCheck, label: 'Signs out other devices' },
           ]}
-          image={LOGIN_SHOWCASE.image}
+          image={AUTH_IMAGES.forgotPassword}
         />
         <main className="relative flex items-start justify-center px-5 py-10 sm:px-10 sm:py-14 lg:items-center lg:py-16">
           <div

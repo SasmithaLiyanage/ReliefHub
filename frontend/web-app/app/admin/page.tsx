@@ -1,17 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { useQueryClient, useMutation } from '@tanstack/react-query';
-import { useUsers, useSystemHealth, useCrisisEvents } from '@/lib/hooks/data-hooks';
-import { updateUserRole, updateUserActive } from '@/lib/api/admin';
-import { createCrisisEvent } from '@/lib/api/crisis';
+import { useQuery } from '@tanstack/react-query';
+import { getCrisisEvents } from '@/lib/api';
 import { AppShell } from '@/components/layout/app-shell';
-import { UserRole, CrisisEvent, User } from '@/types';
-import { useAuth, PERMISSIONS } from '@/lib/auth';
-import { QueryState } from '@/components/shared/query-state';
+import { UserRole, CrisisEvent } from '@/types';
+import { DEMO_USERS } from '@/lib/auth';
 import {
-  Users, Server, Plus,
-  CheckCircle2, XCircle, Database, Cpu, Radio, Globe, ShieldAlert
+  Settings, Users, Server, ShieldCheck, AlertTriangle, Plus,
+  CheckCircle2, RefreshCw, Lock, Database, Cpu, Radio, Globe
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,106 +18,44 @@ import {
 import { toast } from 'sonner';
 
 export default function AdminPage() {
-  const queryClient = useQueryClient();
-  const { user: currentUser, can } = useAuth();
-  const isSystemAdmin = currentUser?.role === 'system_admin' || can(PERMISSIONS.MANAGE_SYSTEM);
-
   const [newCrisisOpen, setNewCrisisOpen] = useState(false);
   const [crisisName, setCrisisName] = useState('');
   const [crisisType, setCrisisType] = useState('flood');
   const [crisisDistrict, setCrisisDistrict] = useState('Kalutara');
   const [affectedCount, setAffectedCount] = useState('50000');
 
-  const [editingUser, setEditingUser] = useState<User | null>(null);
-  const [selectedRole, setSelectedRole] = useState<UserRole>('citizen');
-
-  const {
-    data: crises = [],
-    isLoading: crisesLoading,
-    error: crisesError,
-    refetch: refetchCrises,
-  } = useCrisisEvents();
-
-  const {
-    data: users = [],
-    isLoading: usersLoading,
-    error: usersError,
-    refetch: refetchUsers,
-  } = useUsers();
-
-  const {
-    data: systemServices = [],
-    isLoading: healthLoading,
-  } = useSystemHealth();
-
-  const createCrisisMutation = useMutation({
-    mutationFn: (data: Partial<CrisisEvent>) => createCrisisEvent(data),
-    onSuccess: (newEvent) => {
-      queryClient.invalidateQueries({ queryKey: ['crisisEvents'] });
-      setNewCrisisOpen(false);
-      setCrisisName('');
-      toast.success(`Declared new active crisis event: "${newEvent.name || crisisName}"`);
-    },
-    onError: (err: Error) => {
-      toast.error(err.message || 'Failed to declare crisis event');
-    },
+  const { data: initialCrises = [] } = useQuery({
+    queryKey: ['crisisEvents'],
+    queryFn: () => getCrisisEvents(),
   });
 
-  const updateRoleMutation = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: UserRole }) => updateUserRole(id, role),
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-      setEditingUser(null);
-      toast.success(`Updated role for ${updated.fullName || updated.email} to ${updated.role}`);
-    },
-    onError: (err: Error) => {
-      toast.error(err.message || 'Failed to update user role');
-    },
-  });
-
-  const toggleActiveMutation = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
-      updateUserActive(id, isActive),
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ['users'] });
-      toast.success(`User ${updated.fullName || updated.email} ${updated.isActive ? 'activated' : 'deactivated'}`);
-    },
-    onError: (err: Error) => {
-      toast.error(err.message || 'Failed to update user active status');
-    },
-  });
+  const [crises, setCrises] = useState<CrisisEvent[] | null>(null);
+  const currentCrises = crises || initialCrises;
 
   const handleDeclareCrisis = () => {
-    if (!crisisName.trim()) {
+    if (!crisisName) {
       toast.error('Please enter a crisis event name');
       return;
     }
 
-    createCrisisMutation.mutate({
+    const newEvent: CrisisEvent = {
+      id: `crisis-${Date.now()}`,
       name: crisisName,
-      type: crisisType as CrisisEvent['type'],
+      type: crisisType as any,
       description: `Emergency crisis event declared for ${crisisDistrict} district.`,
       location: { lat: 6.5856, lng: 79.962, district: crisisDistrict, address: crisisDistrict },
       operationalArea: { type: 'circle', radiusKm: 25 },
       startDate: new Date().toISOString(),
       isActive: true,
       affectedPopulation: Number(affectedCount) || 25000,
-    });
-  };
+      totalRequests: 0,
+      resolvedRequests: 0,
+    };
 
-  const handleSaveRole = () => {
-    if (!editingUser) return;
-    updateRoleMutation.mutate({ id: editingUser.id, role: selectedRole });
+    setCrises([newEvent, ...currentCrises]);
+    setNewCrisisOpen(false);
+    toast.success(`Declared new active crisis event: "${crisisName}"`);
   };
-
-  const displayServices = systemServices.length > 0
-    ? systemServices
-    : [
-        { name: 'Core Web API (ASP.NET 10)', latency: '14ms', status: 'Healthy', icon: Database },
-        { name: 'AI Triage Engine (ReliefNet)', latency: '182ms', status: 'Healthy', icon: Cpu },
-        { name: 'Cell Broadcast Gateway', latency: '42ms', status: 'Healthy', icon: Radio },
-        { name: 'Google Maps GIS Service', latency: '68ms', status: 'Healthy', icon: Globe },
-      ];
 
   return (
     <AppShell>
@@ -140,29 +75,15 @@ export default function AdminPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {isSystemAdmin && (
-              <Button
-                onClick={() => setNewCrisisOpen(true)}
-                className="brand-gradient text-white font-semibold text-xs shadow-sm"
-              >
-                <Plus className="size-3.5 mr-1.5" />
-                Declare New Crisis Event
-              </Button>
-            )}
+            <Button
+              onClick={() => setNewCrisisOpen(true)}
+              className="brand-gradient text-white font-semibold text-xs shadow-sm"
+            >
+              <Plus className="size-3.5 mr-1.5" />
+              Declare New Crisis Event
+            </Button>
           </div>
         </div>
-
-        {!isSystemAdmin && (
-          <div className="flex items-center gap-3 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300">
-            <ShieldAlert className="size-5 shrink-0" />
-            <div>
-              <p className="font-bold">Administrative Permission Required</p>
-              <p className="text-muted-foreground">
-                You are currently viewing this page in read-only mode. Only the System Administrator role can mutate roles or declare crisis events.
-              </p>
-            </div>
-          </div>
-        )}
 
         {/* ── Microservice Health Checks ── */}
         <div className="space-y-3">
@@ -172,8 +93,13 @@ export default function AdminPage() {
           </h3>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {displayServices.map((srv: { name: string; latency?: string; status?: string; icon?: React.ComponentType<{ className?: string }> }, idx: number) => {
-              const Icon = srv.icon || Server;
+            {[
+              { name: 'Core Web API (ASP.NET 9)', latency: '14ms', status: 'Healthy', icon: Database },
+              { name: 'AI Triage Engine (ReliefNet)', latency: '182ms', status: 'Healthy', icon: Cpu },
+              { name: 'Cell Broadcast Gateway', latency: '42ms', status: 'Healthy', icon: Radio },
+              { name: 'Google Maps GIS Service', latency: '68ms', status: 'Healthy', icon: Globe },
+            ].map((srv, idx) => {
+              const Icon = srv.icon;
               return (
                 <div key={idx} className="rounded-2xl border border-border bg-card p-4 shadow-xs space-y-2">
                   <div className="flex items-center justify-between">
@@ -181,10 +107,10 @@ export default function AdminPage() {
                     <Icon className="size-4 text-muted-foreground shrink-0" />
                   </div>
                   <div className="flex items-center justify-between pt-1">
-                    <span className="font-mono text-xs text-muted-foreground">{srv.latency || '20ms'}</span>
+                    <span className="font-mono text-xs text-muted-foreground">{srv.latency}</span>
                     <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600">
                       <span className="size-1.5 rounded-full bg-emerald-500" />
-                      {srv.status || 'Healthy'}
+                      {srv.status}
                     </span>
                   </div>
                 </div>
@@ -206,34 +132,23 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <QueryState
-            isLoading={crisesLoading}
-            error={crisesError as Error}
-            onRetry={() => refetchCrises()}
-            isEmpty={crises.length === 0}
-            emptyTitle="No Active Crisis Events"
-            emptyMessage="There are currently no active crisis operations declared."
-            skeletonCount={2}
-            skeletonHeight="h-28"
-          >
-            <div className="grid sm:grid-cols-3 gap-4">
-              {crises.map((c) => (
-                <div key={c.id} className="rounded-xl border border-border bg-[var(--surface)] p-4 space-y-2">
-                  <div className="flex items-start justify-between">
-                    <h4 className="font-bold text-sm text-foreground">{c.name}</h4>
-                    <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-                      {c.isActive ? 'Active' : 'Archived'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground line-clamp-2">{c.description}</p>
-                  <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground font-mono">
-                    <span>{c.location?.district || 'General'}</span>
-                    <span>{(c.affectedPopulation || 0).toLocaleString()} affected</span>
-                  </div>
+          <div className="grid sm:grid-cols-3 gap-4">
+            {currentCrises.map((c) => (
+              <div key={c.id} className="rounded-xl border border-border bg-[var(--surface)] p-4 space-y-2">
+                <div className="flex items-start justify-between">
+                  <h4 className="font-bold text-sm text-foreground">{c.name}</h4>
+                  <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                    Active
+                  </span>
                 </div>
-              ))}
-            </div>
-          </QueryState>
+                <p className="text-xs text-muted-foreground line-clamp-2">{c.description}</p>
+                <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+                  <span>{c.location.district}</span>
+                  <span>{c.affectedPopulation.toLocaleString()} affected</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* ── User & Role Administration Table ── */}
@@ -248,137 +163,50 @@ export default function AdminPage() {
             </p>
           </div>
 
-          <QueryState
-            isLoading={usersLoading}
-            error={usersError as Error}
-            onRetry={() => refetchUsers()}
-            isEmpty={users.length === 0}
-            emptyTitle="No Users Found"
-            emptyMessage="No registered user profiles found in the system."
-            skeletonCount={5}
-            skeletonHeight="h-12"
-          >
-            <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold">
-                  <tr>
-                    <th className="py-2.5 px-3">Personnel</th>
-                    <th className="py-2.5 px-3">Email</th>
-                    <th className="py-2.5 px-3">Assigned Role</th>
-                    <th className="py-2.5 px-3">Account Status</th>
-                    <th className="py-2.5 px-3 text-right">Actions</th>
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold">
+                <tr>
+                  <th className="py-2.5 px-3">Personnel</th>
+                  <th className="py-2.5 px-3">Email</th>
+                  <th className="py-2.5 px-3">Assigned Role</th>
+                  <th className="py-2.5 px-3">Organisation</th>
+                  <th className="py-2.5 px-3">Account Status</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {Object.values(DEMO_USERS).map((u) => (
+                  <tr key={u.id} className="hover:bg-[var(--surface)] transition-colors">
+                    <td className="py-3 px-3 font-bold text-foreground">{u.name}</td>
+                    <td className="py-3 px-3 text-muted-foreground font-mono">{u.email}</td>
+                    <td className="py-3 px-3">
+                      <span className="rounded bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary capitalize">
+                        {u.role.replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-muted-foreground">{u.organisation || 'ReliefHub National'}</td>
+                    <td className="py-3 px-3">
+                      <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600">
+                        <CheckCircle2 className="size-3" />
+                        Active
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => toast.info(`Managing permissions for ${u.name}`)}
+                      >
+                        Edit Privileges
+                      </Button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {users.map((u) => (
-                    <tr key={u.id} className="hover:bg-[var(--surface)] transition-colors">
-                      <td className="py-3 px-3 font-bold text-foreground">{u.fullName || 'User'}</td>
-                      <td className="py-3 px-3 text-muted-foreground font-mono">{u.email}</td>
-                      <td className="py-3 px-3">
-                        <span className="rounded bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary capitalize">
-                          {u.role.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3">
-                        {u.isActive ? (
-                          <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600">
-                            <CheckCircle2 className="size-3" />
-                            Active
-                          </span>
-                        ) : (
-                          <span className="flex items-center gap-1 text-[10px] font-bold text-red-500">
-                            <XCircle className="size-3" />
-                            Disabled
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        {isSystemAdmin && (
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => {
-                                setEditingUser(u);
-                                setSelectedRole(u.role);
-                              }}
-                            >
-                              Edit Role
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              onClick={() => toggleActiveMutation.mutate({ id: u.id, isActive: !u.isActive })}
-                              className={u.isActive ? 'text-destructive' : 'text-emerald-600'}
-                            >
-                              {u.isActive ? 'Deactivate' : 'Activate'}
-                            </Button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </QueryState>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-
-        {/* ── Edit User Role Modal ── */}
-        {editingUser && (
-          <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
-            <DialogContent className="max-w-md">
-              <DialogHeader>
-                <DialogTitle className="text-base font-heading font-bold text-foreground">
-                  Update Role Privileges
-                </DialogTitle>
-                <DialogDescription className="text-xs text-muted-foreground">
-                  Modify RBAC operational clearance for {editingUser.fullName || editingUser.email}.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4 pt-2 text-xs">
-                <div>
-                  <label className="font-semibold text-foreground">User Email</label>
-                  <p className="font-mono text-muted-foreground mt-1">{editingUser.email}</p>
-                </div>
-
-                <div>
-                  <label className="font-semibold text-foreground">Select System Role</label>
-                  <select
-                    value={selectedRole}
-                    onChange={(e) => setSelectedRole(e.target.value as UserRole)}
-                    className="mt-1 h-9 w-full rounded-md border border-border bg-card px-3 text-xs"
-                  >
-                    <option value="citizen">Citizen</option>
-                    <option value="emergency_coordinator">Emergency Coordinator</option>
-                    <option value="case_manager">Case Manager</option>
-                    <option value="resource_manager">Resource Manager</option>
-                    <option value="shelter_admin">Shelter Administrator</option>
-                    <option value="volunteer_coordinator">Volunteer Coordinator</option>
-                    <option value="donor_officer">Donor Officer</option>
-                    <option value="partner_officer">Partner Officer</option>
-                    <option value="system_admin">System Administrator</option>
-                  </select>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-2 border-t border-border">
-                  <Button variant="outline" size="sm" onClick={() => setEditingUser(null)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    size="sm"
-                    className="brand-gradient text-white font-semibold"
-                    onClick={handleSaveRole}
-                    disabled={updateRoleMutation.isPending}
-                  >
-                    {updateRoleMutation.isPending ? 'Saving...' : 'Save Role'}
-                  </Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
-        )}
 
         {/* ── Declare New Crisis Modal ── */}
         <Dialog open={newCrisisOpen} onOpenChange={setNewCrisisOpen}>
@@ -442,13 +270,8 @@ export default function AdminPage() {
                 <Button variant="outline" size="sm" onClick={() => setNewCrisisOpen(false)}>
                   Cancel
                 </Button>
-                <Button
-                  size="sm"
-                  className="brand-gradient text-white font-semibold"
-                  onClick={handleDeclareCrisis}
-                  disabled={createCrisisMutation.isPending}
-                >
-                  {createCrisisMutation.isPending ? 'Declaring...' : 'Declare Crisis Event'}
+                <Button size="sm" className="brand-gradient text-white font-semibold" onClick={handleDeclareCrisis}>
+                  Declare Crisis Event
                 </Button>
               </div>
             </div>

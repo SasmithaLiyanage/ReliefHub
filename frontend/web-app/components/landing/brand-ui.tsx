@@ -23,7 +23,9 @@ export function BrandLogo({ tone = 'light', className }: { tone?: 'light' | 'dar
           src={BRAND_LOGO_SRC}
           alt=""
           aria-hidden
-          className="h-8 w-auto object-contain"
+          width={32}
+          height={32}
+          className="size-8 rounded-[9px] object-contain shadow-[0_6px_18px_-8px_rgba(229,32,32,0.65)]"
           onError={() => setImgOk(false)}
         />
       ) : (

@@ -30,6 +30,7 @@ import {
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 import { BrandLogo } from '@/components/landing/brand-ui';
+import { BRAND_LOGO_SRC } from '@/components/landing/config';
 import { DISASTER_HOTLINE, EASE_OUT } from '@/components/landing/config';
 import {
   DropdownMenu,
@@ -290,9 +291,14 @@ function DesktopSidebar({ badges, area }: { badges: Badges; area: PortalArea }) 
           className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-orange)]/60"
         >
           {collapsed ? (
-            <span className="grid size-10 place-items-center rounded-xl brand-gradient font-heading text-sm font-bold text-white">
-              RH
-            </span>
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={BRAND_LOGO_SRC}
+              alt="ReliefHub"
+              width={40}
+              height={40}
+              className="size-10 rounded-xl shadow-[0_6px_18px_-8px_rgba(229,32,32,0.65)]"
+            />
           ) : (
             <BrandLogo />
           )}
