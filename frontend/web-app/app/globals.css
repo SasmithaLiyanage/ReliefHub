@@ -390,3 +390,19 @@
 @media (prefers-reduced-motion: reduce) {
   .landing-breathe { animation: none !important; }
 }
+
+/* Operations dashboard chart palette (validated: light vs #fff, dark vs #191919) */
+:root {
+  --viz-1: #4F5BD5;
+  --viz-2: #E2620E;
+  --viz-3: #0E9F8E;
+  --viz-4: #B7791F;
+  --viz-grid: #E6E7EE;
+}
+.dark {
+  --viz-1: #7380EC;
+  --viz-2: #E56F22;
+  --viz-3: #1FB5A2;
+  --viz-4: #C08A25;
+  --viz-grid: #2A2B45;
+}

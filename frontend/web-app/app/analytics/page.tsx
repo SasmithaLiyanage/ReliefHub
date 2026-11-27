@@ -1,244 +1,233 @@
 'use client';
 
-import { useState } from 'react';
-import { AppShell } from '@/components/layout/app-shell';
-import {
-  BarChart3, TrendingUp, Download, FileText, Calendar, Filter,
-  Users, CheckCircle2, AlertTriangle, Clock, MapPin, Sparkles, Printer
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
+// Analytics — operational KPIs, trends, demand forecast, CSV export and situation reports.
+// GET /api/analytics/overview, /timeseries, /forecast, /export; POST /api/analytics/sitrep.
+
+import * as React from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { Activity, AlertTriangle, BarChart3, Bot, Clock, Copy, Download, FileText, Gauge, Home, Loader2 } from 'lucide-react';
+import { AppShell } from '@/components/layout/app-shell';
+import { Button } from '@/components/ui/button';
+import { useAuth } from '@/lib/auth';
+import { allows } from '@/lib/ops/permissions';
+import { analytics } from '@/lib/ops/api';
+import type { Sitrep } from '@/lib/ops/types';
+import { useCrisisScope } from '@/components/ops/crisis-scope';
+import { ForecastChart, Lines, SimpleBars } from '@/components/ops/charts';
+import {
+  DataState,
+  DataTable,
+  Meter,
+  NativeSelect,
+  NoAccess,
+  OpsPage,
+  PageHeader,
+  Panel,
+  PrimaryButton,
+  StatGrid,
+  StatTile,
+  errorText,
+  fmtDate,
+  fmtNum,
+  fmtPct,
+  humanize,
+  opts,
+  useOpsMutation,
+} from '@/components/ops/kit';
+
+const METRICS = [
+  { value: 'open_cases', label: 'Open cases' },
+  { value: 'avg_response_time_hrs', label: 'Avg response time (h)' },
+  { value: 'resource_utilisation', label: 'Resource utilisation (%)' },
+  { value: 'shelter_occupancy_rate', label: 'Shelter occupancy (%)' },
+  { value: 'ai_override_rate', label: 'AI override rate (%)' },
+];
+const CATEGORIES = ['food', 'water', 'shelter', 'medical', 'clothing', 'sanitation', 'education', 'psychosocial', 'transport', 'other'];
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
 
 export default function AnalyticsPage() {
-  const [timeRange, setTimeRange] = useState('7d');
-  const [reportGenerated, setReportGenerated] = useState(false);
+  const { user } = useAuth();
+  const canView = allows(user?.role, 'viewAnalytics');
+  const canSitrep = allows(user?.role, 'approveCritical');
+  const { crisisId, selected } = useCrisisScope();
+  const [range, setRange] = React.useState('30d');
+  const [metric, setMetric] = React.useState('open_cases');
+  const [fCat, setFCat] = React.useState('all');
+  const [horizon, setHorizon] = React.useState('14');
+  const [exporting, setExporting] = React.useState(false);
+  const [sitrep, setSitrep] = React.useState<Sitrep | null>(null);
 
-  const handleExportCSV = () => {
-    toast.success('Exporting full operational datasets (incidents, resources, shelters) as CSV...');
+  const ovQ = useQuery({ queryKey: ['ops', 'analytics', 'overview', range, crisisId], queryFn: () => analytics.overview(range, crisisId || undefined), enabled: canView });
+  const tsQ = useQuery({ queryKey: ['ops', 'analytics', 'ts', metric, range, crisisId], queryFn: () => analytics.timeseries(metric, parseInt(range), crisisId || undefined), enabled: canView });
+  const fcQ = useQuery({ queryKey: ['ops', 'analytics', 'forecast', fCat, horizon], queryFn: () => analytics.forecast(fCat === 'all' ? undefined : fCat, Number(horizon)), enabled: canView });
+  const gen = useOpsMutation(() => analytics.sitrep(crisisId || undefined), { success: 'Situation report generated', onSuccess: (r) => setSitrep(r), invalidate: [] });
+
+  const ov = ovQ.data;
+  const k = ov?.kpis;
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const csv = await analytics.exportCsv(crisisId || undefined);
+      const blob = new Blob([typeof csv === 'string' ? csv : (csv as unknown as Blob)], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `reliefhub-analytics-${selected ? selected.name.replace(/\W+/g, '-').toLowerCase() + '-' : ''}${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setExporting(false);
+    }
   };
 
-  const handleGenerateSitRep = () => {
-    setReportGenerated(true);
-    toast.success('Situation Report (SitRep-2026-10-31) compiled successfully!');
-  };
+  if (!canView)
+    return (
+      <AppShell>
+        <OpsPage>
+          <PageHeader icon={BarChart3} title="Analytics" />
+          <NoAccess what="Analytics is available to Emergency Coordinators, Resource Managers, Donor Officers and System Admins." />
+        </OpsPage>
+      </AppShell>
+    );
+
+  const ts = (tsQ.data ?? []).map((p) => ({ t: new Date(p.timestampUtc).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }), value: Number(p.value) }));
+  const fc = (fcQ.data ?? []).map((p) => ({ date: shortDate(p.date), predicted: p.predicted, actual: p.actual ?? null, band: [p.lowerBound, p.upperBound] as [number, number] }));
 
   return (
     <AppShell>
-      <div className="p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* ── Top Bar ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
-          <div>
-            <h1 className="font-heading text-xl sm:text-2xl font-extrabold text-foreground flex items-center gap-2">
-              <span>Operational Analytics & SitRep Reporting</span>
-              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-                Live Data Pipeline
-              </span>
-            </h1>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Incident trends, stockpile consumption velocity, response latency, and automated SitRep generation
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCSV}
-              className="text-xs font-semibold"
-            >
-              <Download className="size-3.5 mr-1.5" />
-              Export CSV Dataset
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleGenerateSitRep}
-              className="brand-gradient text-white text-xs font-semibold shadow-sm"
-            >
-              <FileText className="size-3.5 mr-1.5" />
-              Generate Official SitRep
-            </Button>
-          </div>
-        </div>
-
-        {/* ── 4 KPI Trend Cards ── */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Total Aid Intake</span>
-              <TrendingUp className="size-4 text-emerald-500" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-1">
-              1,420
-            </p>
-            <span className="text-[10px] text-emerald-600 font-medium">↑ 34% surge during monsoon peak</span>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Mean Response Time</span>
-              <Clock className="size-4 text-primary" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-1">
-              2.8 hrs
-            </p>
-            <span className="text-[10px] text-emerald-600 font-medium">↓ 1.4 hrs improvement with AI triage</span>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Fulfillment Rate</span>
-              <CheckCircle2 className="size-4 text-blue-500" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-1">
-              86.2%
-            </p>
-            <span className="text-[10px] text-blue-600 font-medium">1,224 households assisted</span>
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Evacuation Camps</span>
-              <Users className="size-4 text-violet-500" />
-            </div>
-            <p className="font-heading text-2xl font-bold text-foreground mt-1">
-              1,840
-            </p>
-            <span className="text-[10px] text-violet-600 font-medium">Active shelter residents housed</span>
-          </div>
-        </div>
-
-        {/* ── Visual Analytics Breakdown Cards ── */}
-        <div className="grid lg:grid-cols-12 gap-6">
-          {/* Incident Ingestion Volume Chart (CSS Vector Bar Chart) */}
-          <div className="lg:col-span-8 rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-heading font-bold text-base text-foreground">
-                  Daily Intake Volume & Resolution Trajectory
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Incoming assistance requests vs. completed field deliveries
-                </p>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-                <span className="flex items-center gap-1">
-                  <span className="size-2.5 rounded-full bg-[var(--brand-orange)]" /> Intake
-                </span>
-                <span className="flex items-center gap-1 ml-2">
-                  <span className="size-2.5 rounded-full bg-emerald-500" /> Fulfilled
-                </span>
-              </div>
-            </div>
-
-            {/* Custom Interactive CSS Bar Visualization */}
-            <div className="pt-6 space-y-4">
-              <div className="h-56 flex items-end justify-between gap-3 border-b border-border pb-2">
-                {[
-                  { day: 'Mon (Oct 24)', intake: 120, resolved: 85 },
-                  { day: 'Tue (Oct 25)', intake: 180, resolved: 140 },
-                  { day: 'Wed (Oct 26)', intake: 310, resolved: 220 },
-                  { day: 'Thu (Oct 27)', intake: 460, resolved: 380 },
-                  { day: 'Fri (Oct 28)', intake: 520, resolved: 440 },
-                  { day: 'Sat (Oct 29)', intake: 390, resolved: 360 },
-                  { day: 'Sun (Oct 30)', intake: 240, resolved: 230 },
-                ].map((item, idx) => (
-                  <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
-                    <div className="w-full flex items-end justify-center gap-1 h-full">
-                      {/* Intake Bar */}
-                      <div
-                        className="w-1/2 rounded-t-md brand-gradient transition-all group-hover:opacity-90"
-                        style={{ height: `${(item.intake / 550) * 100}%` }}
-                        title={`Intake: ${item.intake}`}
-                      />
-                      {/* Resolved Bar */}
-                      <div
-                        className="w-1/2 rounded-t-md bg-emerald-500 transition-all group-hover:opacity-90"
-                        style={{ height: `${(item.resolved / 550) * 100}%` }}
-                        title={`Resolved: ${item.resolved}`}
-                      />
-                    </div>
-                    <span className="text-[10px] text-muted-foreground truncate font-medium">
-                      {item.day.slice(0, 3)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Category Distribution */}
-          <div className="lg:col-span-4 rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
-            <h3 className="font-heading font-bold text-base text-foreground">
-              Needs by Category
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Proportional distribution of incoming disaster aid needs
-            </p>
-
-            <div className="space-y-3 pt-2 text-xs">
-              {[
-                { label: 'Food & Dry Rations', pct: 38, count: 540, color: 'bg-amber-500' },
-                { label: 'Clean Drinking Water', pct: 24, count: 341, color: 'bg-blue-500' },
-                { label: 'Medical Supplies & Trauma', pct: 18, count: 256, color: 'bg-rose-500' },
-                { label: 'Emergency Shelter & Bedding', pct: 14, count: 198, color: 'bg-violet-500' },
-                { label: 'Rescue Evacuation', pct: 6, count: 85, color: 'bg-red-500' },
-              ].map((cat, i) => (
-                <div key={i} className="space-y-1">
-                  <div className="flex justify-between font-medium">
-                    <span className="text-foreground">{cat.label}</span>
-                    <span className="font-mono text-muted-foreground">{cat.count} ({cat.pct}%)</span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-[var(--surface)] overflow-hidden">
-                    <div className={`h-full rounded-full ${cat.color}`} style={{ width: `${cat.pct}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* ── Situation Report (SitRep) Viewer ── */}
-        {reportGenerated && (
-          <div className="rounded-2xl border-2 border-primary/40 bg-card p-6 shadow-lg space-y-4 animate-in fade-in">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div>
-                <span className="rounded bg-primary/10 px-2 py-0.5 text-[10px] font-mono font-bold text-primary uppercase">
-                  Automated Flash Situation Report
-                </span>
-                <h3 className="font-heading font-bold text-lg text-foreground mt-1">
-                  ReliefHub SitRep #14 — Western Province Monsoon Inundation
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Compiled: {new Date().toLocaleString()} | Operations Directorate Colombo
-                </p>
-              </div>
-
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => window.print()}
-                className="text-xs"
-              >
-                <Printer className="size-3.5 mr-1.5" />
-                Print / Save PDF
+      <OpsPage>
+        <PageHeader
+          icon={BarChart3}
+          title="Analytics"
+          subtitle={selected ? selected.name : 'All crisis events'}
+          actions={
+            <>
+              <NativeSelect ariaLabel="Range" value={range} onChange={setRange} options={[{ value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' }, { value: '90d', label: 'Last 90 days' }]} />
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={exportCsv} disabled={exporting}>
+                {exporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Export CSV
               </Button>
-            </div>
+              {canSitrep && (
+                <PrimaryButton onClick={() => gen.mutate(undefined)} disabled={gen.isPending}>
+                  {gen.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />} Generate SitRep
+                </PrimaryButton>
+              )}
+            </>
+          }
+        />
 
-            <div className="prose dark:prose-invert max-w-none text-xs space-y-3 leading-relaxed text-foreground">
-              <p>
-                <strong>1. Executive Summary:</strong> The Western Province Floods have stabilized along the lower Kelani River basin. Total assistance requests processed through ReliefHub stand at 1,420, with 1,224 (86.2%) resolved and delivered. No unmet critical medical emergencies are currently pending in Colombo or Gampaha districts.
-              </p>
-              <p>
-                <strong>2. Shelter Status:</strong> 12 evacuation centers remain fully functional, providing shelter and meals to 1,840 displaced citizens. Maligawatta Community Hall is operating at 78% capacity; incoming families are being rerouted to Kelaniya Temple Grounds.
-              </p>
-              <p>
-                <strong>3. Supply Chain & Stockpiles:</strong> Colombo Central Depot and Gampaha Distribution Centre have sufficient rice and bottled water for the next 72 hours. An inter-agency requisition for 2x outboard motor rescue boats has been fulfilled by the Sri Lanka Red Cross.
-              </p>
-            </div>
-          </div>
+        <StatGrid>
+          <StatTile label="Total requests" icon={Activity} value={fmtNum(ov?.totalRequests)} loading={ovQ.isLoading} hint={k ? `${fmtNum(k.newToday)} new today` : undefined} />
+          <StatTile label="Unresolved" icon={AlertTriangle} tone="red" value={fmtNum(ov?.unresolvedCases)} loading={ovQ.isLoading} hint={k ? `${fmtNum(k.overdueCases)} overdue · ${fmtNum(k.criticalCases)} critical` : undefined} />
+          <StatTile label="Avg response" icon={Clock} tone="amber" value={ov ? `${ov.avgResponseTimeHrs.toFixed(1)}h` : '—'} loading={ovQ.isLoading} />
+          <StatTile label="Resource utilisation" icon={Gauge} tone="orange" value={fmtPct(ov?.resourceUtilisation, 0)} loading={ovQ.isLoading} />
+          <StatTile label="Shelter occupancy" icon={Home} tone="blue" value={fmtPct(ov?.shelterOccupancyRate, 0)} loading={ovQ.isLoading} />
+          <StatTile label="AI override rate" icon={Bot} tone="purple" value={fmtPct(ov?.aiOverrideFrequency, 0)} loading={ovQ.isLoading} />
+        </StatGrid>
+
+        {sitrep && (
+          <Panel
+            title={sitrep.title}
+            description={`${sitrep.crisisName} · generated ${fmtDate(sitrep.generatedAtUtc)}${sitrep.isAiFallback ? ' · template fallback (AI service unavailable)' : ''}`}
+            actions={
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(`${sitrep.title}\n\n${sitrep.summaryText}`).then(() => toast.success('Copied to clipboard'), () => toast.error('Copy failed'));
+                  }}
+                >
+                  <Copy className="size-3.5" /> Copy
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setSitrep(null)}>
+                  Dismiss
+                </Button>
+              </>
+            }
+          >
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">{sitrep.summaryText}</p>
+          </Panel>
         )}
-      </div>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <Panel title="Intake vs resolved" description="Requests per day">
+            <DataState query={ovQ} empty={!ov?.requestsByDay.length}>
+              <Lines
+                data={(ov?.requestsByDay ?? []).map((d) => ({ ...d, date: shortDate(d.date) }))}
+                x="date"
+                series={[
+                  { key: 'intake', label: 'Intake' },
+                  { key: 'resolved', label: 'Resolved' },
+                ]}
+              />
+            </DataState>
+          </Panel>
+          <Panel title="KPI trend" actions={<NativeSelect ariaLabel="Metric" value={metric} onChange={setMetric} options={METRICS} />}>
+            <DataState query={tsQ} empty={!ts.length}>
+              <Lines data={ts} x="t" series={[{ key: 'value', label: METRICS.find((m) => m.value === metric)!.label }]} />
+              {ts.length === 1 && <p className="mt-2 text-[11px] text-muted-foreground">Only the current value is available — snapshots accumulate as the background KPI job runs.</p>}
+            </DataState>
+          </Panel>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <Panel title="Requests by category">
+            <DataState query={ovQ} empty={!ov?.requestsByCategory.length}>
+              <SimpleBars horizontal height={Math.max(180, (ov?.requestsByCategory.length ?? 0) * 30)} name="Requests" x="label" y="count" data={(ov?.requestsByCategory ?? []).map((c) => ({ ...c, label: humanize(c.category) }))} />
+            </DataState>
+          </Panel>
+          <Panel title="Requests by status">
+            <DataState query={ovQ} empty={!ov?.requestsByStatus.length}>
+              <SimpleBars horizontal height={Math.max(180, (ov?.requestsByStatus.length ?? 0) * 30)} name="Requests" x="label" y="count" color="var(--viz-3)" data={(ov?.requestsByStatus ?? []).map((c) => ({ ...c, label: c.status === 'underreview' ? 'Under Review' : humanize(c.status) }))} />
+            </DataState>
+          </Panel>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <Panel
+            title="Demand forecast"
+            description="Predicted daily requests with confidence band"
+            actions={
+              <>
+                <NativeSelect ariaLabel="Forecast category" value={fCat} onChange={setFCat} options={opts(CATEGORIES, 'All categories')} />
+                <NativeSelect ariaLabel="Horizon" value={horizon} onChange={setHorizon} options={[{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]} />
+              </>
+            }
+          >
+            <DataState query={fcQ} empty={!fc.length}>
+              <ForecastChart data={fc} />
+            </DataState>
+          </Panel>
+          <Panel title="Stock velocity" description="Reserved share of stock by category" bodyClassName="p-3">
+            <DataState query={ovQ} empty={!ov?.stockVelocity.length} emptyTitle="No inventory data">
+              <DataTable
+                dense
+                rows={ov?.stockVelocity ?? []}
+                rowKey={(s) => s.category}
+                columns={[
+                  { key: 'c', header: 'Category', cell: (s) => humanize(s.category) },
+                  { key: 't', header: 'Total', cell: (s) => <span className="tabular-nums">{fmtNum(s.totalStock)}</span> },
+                  { key: 'r', header: 'Reserved', cell: (s) => <span className="tabular-nums">{fmtNum(s.reservedStock)}</span> },
+                  {
+                    key: 'u',
+                    header: 'Utilisation',
+                    cell: (s) => (
+                      <div className="flex w-36 items-center gap-2">
+                        <Meter value={s.utilisationPct} tone={s.utilisationPct >= 85 ? 'red' : 'orange'} />
+                        <span className="w-10 shrink-0 text-right tabular-nums">{fmtPct(s.utilisationPct, 0)}</span>
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </DataState>
+          </Panel>
+        </div>
+      </OpsPage>
     </AppShell>
   );
 }
