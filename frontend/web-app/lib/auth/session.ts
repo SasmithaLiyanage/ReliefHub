@@ -215,3 +215,57 @@ export async function endSession(): Promise<void> {
     /* offline / network error – local session is already cleared */
   }
 }
+
+/* ─── Token access for authenticated API calls ──────────────────────────── */
+
+/** Which storage holds the current session (set by "Remember me"). */
+function sessionStore(): Storage | null {
+  if (typeof window === 'undefined') return null;
+  if (localStorage.getItem(KEYS.access)) return localStorage;
+  if (sessionStorage.getItem(KEYS.access)) return sessionStorage;
+  return null;
+}
+
+/** JWT for the signed-in user, or null for guests and demo users. */
+export function getAccessToken(): string | null {
+  return sessionStore()?.getItem(KEYS.access) ?? null;
+}
+
+/** True when a real (API) session exists – demo role users have none. */
+export function hasRealSession(): boolean {
+  return getAccessToken() !== null;
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+/**
+ * Exchanges the stored refresh token for a new token pair via
+ * `POST /auth/refresh`. Concurrent callers share one request. Returns false
+ * (and clears the session) when the refresh token is missing or rejected.
+ */
+export function refreshSession(): Promise<boolean> {
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const s = sessionStore();
+    const refreshToken = s?.getItem(KEYS.refresh);
+    if (!s || !refreshToken) return false;
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) {
+        clearAll();
+        return false;
+      }
+      persist((await res.json()) as ApiAuthResponse, s === window.localStorage);
+      return true;
+    } catch {
+      return false; // offline – keep the session, the caller reports the error
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}

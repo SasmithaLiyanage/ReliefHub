@@ -14,9 +14,11 @@ namespace ReliefHub.Application.Services;
 /// Application service managing volunteer registration, skills, availability, coordinator verification,
 /// task CRUD, offer/accept/decline/complete assignment lifecycle, strategy-driven matching, and mobilization.
 /// </summary>
-public class VolunteerService : IVolunteerService
+public partial class VolunteerService : IVolunteerService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private const string OfflineVolunteerMessage =
+        "This volunteer is currently offline and is not accepting new volunteer opportunities.";
 
     private readonly IVolunteerRepository _volunteers;
     private readonly IUserRepository _users;
@@ -475,6 +477,9 @@ public class VolunteerService : IVolunteerService
                 if (req.Status is VolunteerTaskStatus.Accepted or VolunteerTaskStatus.InProgress &&
                     ownAssignment.Status == AssignmentStatus.Offered)
                 {
+                    if (actorVolunteer is not null && actorVolunteer.Status == VolunteerStatus.Unavailable)
+                        throw new AppException(422, "You are currently offline. Go online to accept new volunteer assignments.");
+
                     ownAssignment.Status = AssignmentStatus.Accepted;
                     ownAssignment.RespondedAtUtc = now;
                     if (actorVolunteer is not null)
@@ -485,8 +490,15 @@ public class VolunteerService : IVolunteerService
                     ownAssignment.Status = AssignmentStatus.Completed;
                     ownAssignment.CompletedAtUtc = now;
                     ownAssignment.HoursWorked = req.HoursWorked ?? ownAssignment.HoursWorked ?? 1m;
-                    if (actorVolunteer is not null)
-                        actorVolunteer.Status = VolunteerStatus.Available;
+                    // Keep an offline volunteer offline; otherwise free them once no other work is active.
+                    if (actorVolunteer is not null && actorVolunteer.Status != VolunteerStatus.Unavailable)
+                    {
+                        var otherActive = (await _volunteers.GetAllAssignmentsAsync(innerCt)).Any(a =>
+                            a.VolunteerId == actorVolunteer.Id &&
+                            a.Id != ownAssignment.Id &&
+                            a.Status == AssignmentStatus.Accepted);
+                        actorVolunteer.Status = otherActive ? VolunteerStatus.OnTask : VolunteerStatus.Available;
+                    }
                 }
             }
 
@@ -548,6 +560,9 @@ public class VolunteerService : IVolunteerService
 
             if (volunteer.VerificationStatus != VerificationStatus.Verified)
                 throw new AppException(422, "Only verified volunteers can be offered task assignments.");
+
+            if (volunteer.Status == VolunteerStatus.Unavailable)
+                throw new AppException(422, OfflineVolunteerMessage);
 
             var existing = await _volunteers.GetAssignmentAsync(taskId, req.VolunteerId, innerCt);
             if (existing is not null)
@@ -628,7 +643,10 @@ public class VolunteerService : IVolunteerService
                 a.VolunteerId == volunteer.Id &&
                 a.Id != assignment.Id &&
                 a.Status == AssignmentStatus.Accepted);
-            if (!hasOtherActive && volunteer.VerificationStatus == VerificationStatus.Verified)
+            // An offline volunteer stays offline after finishing work they had already accepted.
+            if (!hasOtherActive &&
+                volunteer.VerificationStatus == VerificationStatus.Verified &&
+                volunteer.Status != VolunteerStatus.Unavailable)
                 volunteer.Status = VolunteerStatus.Available;
 
             await _audit.RecordAsync(
@@ -738,7 +756,7 @@ public class VolunteerService : IVolunteerService
                 ip: ip, ct: innerCt);
 
             await _events.PublishAsync(
-                new Events.AiRecommendationCreatedEvent(rec.Id, rec.Type, rec.RequestId, rec.TargetEntityId, rec.ConfidenceScore, now),
+                new AiRecommendationCreatedEvent(rec.Id, rec.Type, rec.RequestId, rec.TargetEntityId, rec.ConfidenceScore, now),
                 innerCt);
 
             await _uow.SaveChangesAsync(innerCt);
@@ -776,6 +794,9 @@ public class VolunteerService : IVolunteerService
 
             if (volunteer.VerificationStatus != VerificationStatus.Verified)
                 throw new AppException(422, "Only verified volunteers can be assigned.");
+
+            if (volunteer.Status == VolunteerStatus.Unavailable)
+                throw new AppException(422, OfflineVolunteerMessage);
 
             var task = await _volunteers.GetTaskByIdAsync(rec.TargetEntityId, innerCt)
                 ?? throw new AppException(404, "Target volunteer task not found.");
@@ -935,6 +956,9 @@ public class VolunteerService : IVolunteerService
 
             if (assignment.Status != AssignmentStatus.Offered)
                 throw new AppException(409, $"Assignment in status '{assignment.Status}' cannot be modified.");
+
+            if (accept && volunteer.Status == VolunteerStatus.Unavailable)
+                throw new AppException(422, "You are currently offline. Go online to accept new volunteer assignments.");
 
             var now = DateTime.UtcNow;
             assignment.Status = accept ? AssignmentStatus.Accepted : AssignmentStatus.Declined;

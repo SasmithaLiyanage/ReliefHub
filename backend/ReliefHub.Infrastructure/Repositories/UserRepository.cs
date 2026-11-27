@@ -33,4 +33,13 @@ public class RefreshTokenRepository : IRefreshTokenRepository
 
     public Task<RefreshToken?> GetByHashAsync(string hash, CancellationToken ct = default)
         => _db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+
+    public async Task RevokeAllForUserAsync(Guid userId, DateTime nowUtc, CancellationToken ct = default)
+    {
+        var active = await _db.RefreshTokens
+            .Where(t => t.UserId == userId && t.RevokedAtUtc == null && t.ExpiresAtUtc > nowUtc)
+            .ToListAsync(ct);
+        foreach (var token in active)
+            token.RevokedAtUtc = nowUtc;
+    }
 }

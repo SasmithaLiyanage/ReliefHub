@@ -8,7 +8,7 @@ using ReliefHub.Domain.Enums;
 namespace ReliefHub.Application.Strategies;
 
 /// <summary>
-/// Strategy pattern: ranks verified volunteers by skill level, availability overlap,
+/// Strategy pattern: ranks verified, online volunteers by skill level, availability overlap,
 /// distance within MaxTravelKm, and spoken language alignment.
 /// </summary>
 public class VolunteerMatchingStrategy : IVolunteerMatchingStrategy
@@ -22,6 +22,10 @@ public class VolunteerMatchingStrategy : IVolunteerMatchingStrategy
         foreach (var volunteer in context.Volunteers)
         {
             if (volunteer.VerificationStatus != VerificationStatus.Verified)
+                continue;
+
+            // Offline volunteers (Go Offline) are excluded from new matching entirely.
+            if (volunteer.Status == VolunteerStatus.Unavailable)
                 continue;
 
             var reasons = new List<string>();
@@ -105,9 +109,7 @@ public class VolunteerMatchingStrategy : IVolunteerMatchingStrategy
 
             var totalScore = Math.Round(skillScore + availabilityScore + distanceScore + languageScore, 2);
 
-            if (volunteer.Status == VolunteerStatus.Unavailable)
-                totalScore = Math.Round(totalScore * 0.3m, 2);
-            else if (volunteer.Status == VolunteerStatus.OnTask)
+            if (volunteer.Status == VolunteerStatus.OnTask)
                 totalScore = Math.Round(totalScore * 0.7m, 2);
 
             var constraints = new ConstraintBreakdownDto(
