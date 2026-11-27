@@ -4,6 +4,7 @@ import { ClipboardList, LifeBuoy, MapPin } from 'lucide-react';
 import { AuthShowcase } from '@/components/auth/login-showcase';
 import { RespectReducedMotion } from '@/components/landing/reduced-motion';
 import { RegisterForm } from '@/components/auth/register-form';
+import { AUTH_IMAGES } from '@/components/landing/gallery';
 
 /**
  * Public sign-up. Creates a Citizen account through the ReliefHub API
@@ -24,12 +25,7 @@ export default function RegisterPage() {
             { icon: ClipboardList, label: 'Track your requests' },
             { icon: MapPin, label: 'Find nearby shelters' },
           ]}
-          image={{
-            src: '/videos/register-still.jpg',
-            mobileSrc: '/videos/register-still-mobile.jpg',
-            position: '50% 55%',
-            credit: 'Image: The Independent',
-          }}
+          image={AUTH_IMAGES.register}
         />
         <main className="relative flex items-start justify-center px-5 py-10 sm:px-10 sm:py-14 lg:items-center lg:py-16">
           <div

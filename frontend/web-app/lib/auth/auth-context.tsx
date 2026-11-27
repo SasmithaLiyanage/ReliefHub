@@ -115,18 +115,13 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(DEMO_USERS.emergency_coordinator);
 
   // Restore a real session saved by `signIn` (browser storage is only readable after hydration).
   useEffect(() => {
     const stored = readStoredUser();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
-    if (stored) {
-      if (!stored.name) {
-        stored.name = stored.email ? stored.email.split('@')[0] : 'User';
-      }
-      setUser(stored);
-    }
+    if (stored) setUser(stored);
   }, []);
 
   const login = useCallback((role: UserRole) => {
@@ -147,16 +142,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return created;
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(() => {
     setUser(null);
-    try {
-      await endSession();
-    } catch {
-      // ignore
-    }
-    if (typeof window !== 'undefined') {
-      window.location.href = '/login';
-    }
+    void endSession();
   }, []);
 
   const switchRole = useCallback((role: UserRole) => {

@@ -6,6 +6,8 @@ import { FeaturesSection } from '@/components/landing/features-section';
 import { ImpactSection } from '@/components/landing/impact-section';
 import { RolesSection } from '@/components/landing/roles-section';
 import { CtaSection } from '@/components/landing/cta-section';
+import { CrisesSection } from '@/components/landing/crises-section';
+import { RecoverySection } from '@/components/landing/recovery-section';
 import { LandingFooter } from '@/components/landing/landing-footer';
 import { RespectReducedMotion } from '@/components/landing/reduced-motion';
 
@@ -22,9 +24,11 @@ export default function LandingPage() {
         <main>
           <HeroSection />
           <AboutSection />
+          <CrisesSection />
           <HowItWorksSection />
           <FeaturesSection />
           <ImpactSection />
+          <RecoverySection />
           <RolesSection />
           <CtaSection />
         </main>

@@ -49,21 +49,7 @@ function validate(values: Fields): FieldErrors {
   return errors;
 }
 
-/* ─── Demo workspaces ────────────────────────────────────────────────────── */
-
-/** Maps each demo role to its seeded backend email (see DbSeeder.cs). Password is always Demo@12345. */
-const DEMO_CREDENTIALS: Partial<Record<UserRole, string>> = {
-  emergency_coordinator: 'emergency_coordinator@reliefhub.org',
-  citizen: 'citizen@reliefhub.org',
-  case_manager: 'case_manager@reliefhub.org',
-  resource_manager: 'resource_manager@reliefhub.org',
-  volunteer_coordinator: 'volunteer_coordinator@reliefhub.org',
-  system_admin: 'system_admin@reliefhub.org',
-  shelter_admin: 'shelter_admin@reliefhub.org',
-  donor_officer: 'donor_officer@reliefhub.org',
-  partner_officer: 'partner_officer@reliefhub.org',
-};
-const DEMO_PASSWORD = 'Demo@12345';
+/* ─── Demo workspaces (kept from the previous login page) ───────────────── */
 
 const DEMO_ROLES: { role: UserRole; title: string; icon: LucideIcon }[] = [
   { role: 'emergency_coordinator', title: 'Emergency Coordinator', icon: Satellite },
@@ -174,25 +160,9 @@ export function LoginForm() {
     }
   };
 
-  const openDemo = async (role: UserRole) => {
-    const email = DEMO_CREDENTIALS[role];
-    if (!email) {
-      // Fallback to mock session if no backend cred mapped
-      login(role);
-      router.push(homeFor(role));
-      return;
-    }
-    setStatus('submitting');
-    try {
-      await signIn(email, DEMO_PASSWORD, { remember: true });
-      setStatus('success');
-      router.push(homeFor(role));
-    } catch {
-      // If backend unavailable, fall back to mock demo session
-      login(role);
-      setStatus('idle');
-      router.push(homeFor(role));
-    }
+  const openDemo = (role: UserRole) => {
+    login(role);
+    router.push(homeFor(role));
   };
 
   return (

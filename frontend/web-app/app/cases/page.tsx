@@ -1,11 +1,9 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getAssistanceRequests, updateRequestStatus } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
+import { useQuery } from '@tanstack/react-query';
+import { getAssistanceRequests } from '@/lib/api';
 import { AppShell } from '@/components/layout/app-shell';
-import { QueryState } from '@/components/shared/query-state';
 import {
   AssistanceRequest, Priority, RequestCategory, RequestStatus
 } from '@/types';
@@ -15,7 +13,7 @@ import {
 import {
   LayoutGrid, List, Search, Filter, Flame, Users, MapPin,
   Sparkles, CheckCircle2, AlertTriangle, ArrowRight, Eye, Phone,
-  X, Check, GitMerge, FileText, Loader2
+  X, Check, GitMerge, FileText
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,44 +23,27 @@ import {
 import { toast } from 'sonner';
 
 export default function CasesPage() {
-  const queryClient = useQueryClient();
-  const { can } = useAuth();
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [selectedCase, setSelectedCase] = useState<AssistanceRequest | null>(null);
 
-  const { data: rawRequests = [], isLoading, error, refetch } = useQuery({
+  const { data: requests = [], isLoading } = useQuery({
     queryKey: ['assistanceRequests'],
     queryFn: () => getAssistanceRequests(),
   });
-  const requests = Array.isArray(rawRequests) ? rawRequests : ((rawRequests as unknown as { items?: typeof rawRequests })?.items || []);
 
-  const updateStatusMutation = useMutation({
-    mutationFn: ({ id, newStatus }: { id: string; newStatus: RequestStatus }) =>
-      updateRequestStatus(id, newStatus),
-    onSuccess: (data, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['assistanceRequests'] });
-      queryClient.invalidateQueries({ queryKey: ['requests'] });
-      if (selectedCase && selectedCase.id === vars.id) {
-        setSelectedCase(data);
-      }
-      toast.success(`Case ${vars.id} status updated to ${vars.newStatus.replace('_', ' ').toUpperCase()}`);
-    },
-    onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to update case status';
-      toast.error(msg);
-    },
-  });
+  // Local state to support live status changes in demo
+  const [cases, setCases] = useState<AssistanceRequest[] | null>(null);
+  const currentCases = cases || requests;
 
   const filteredCases = useMemo(() => {
-    return requests.filter((c) => {
+    return currentCases.filter((c) => {
       if (search) {
         const q = search.toLowerCase();
         const matchesName = c.citizenName.toLowerCase().includes(q);
-        const matchesRef = c.referenceNumber?.toLowerCase().includes(q) ?? false;
-        const matchesId = c.id.toLowerCase().includes(q) || matchesRef;
+        const matchesId = c.id.toLowerCase().includes(q);
         const matchesDesc = c.description.toLowerCase().includes(q);
         if (!matchesName && !matchesId && !matchesDesc) return false;
       }
@@ -70,26 +51,27 @@ export default function CasesPage() {
       if (categoryFilter !== 'all' && c.category !== categoryFilter) return false;
       return true;
     });
-  }, [requests, search, priorityFilter, categoryFilter]);
+  }, [currentCases, search, priorityFilter, categoryFilter]);
 
   // Kanban column definitions
-  const columns: { id: string; label: string; statuses: (RequestStatus | string)[]; color: string }[] = [
+  const columns: { id: string; label: string; statuses: RequestStatus[]; color: string }[] = [
     { id: 'intake', label: 'Intake / Submitted', statuses: ['submitted'], color: 'border-blue-500' },
-    { id: 'review', label: 'Under Review', statuses: ['under_review', 'underreview', 'in_review'], color: 'border-amber-500' },
+    { id: 'review', label: 'Under Review', statuses: ['under_review'], color: 'border-amber-500' },
     { id: 'approved', label: 'Verified & Approved', statuses: ['verified', 'approved'], color: 'border-emerald-500' },
     { id: 'dispatched', label: 'Allocated & En Route', statuses: ['allocated', 'dispatched'], color: 'border-purple-500' },
     { id: 'delivered', label: 'Delivered / Resolved', statuses: ['delivered', 'closed'], color: 'border-slate-500' },
   ];
 
   const handleUpdateStatus = (id: string, newStatus: RequestStatus) => {
-    if (!can('manage_requests')) {
-      toast.error('You do not have permission to manage case status');
-      return;
+    const updated = currentCases.map((c) =>
+      c.id === id ? { ...c, status: newStatus } : c
+    );
+    setCases(updated);
+    if (selectedCase && selectedCase.id === id) {
+      setSelectedCase({ ...selectedCase, status: newStatus });
     }
-    updateStatusMutation.mutate({ id, newStatus });
+    toast.success(`Case ${id} status updated to ${newStatus.replace('_', ' ').toUpperCase()}`);
   };
-
-  const canManage = can('manage_requests');
 
   return (
     <AppShell>
@@ -172,161 +154,145 @@ export default function CasesPage() {
           </select>
         </div>
 
-        <QueryState
-          isLoading={isLoading}
-          error={error}
-          onRetry={() => refetch()}
-          isEmpty={filteredCases.length === 0}
-          emptyTitle="No cases found"
-          emptyMessage="No assistance requests match your search or filter criteria."
-        >
-          {/* ── KANBAN VIEW ── */}
-          {viewMode === 'kanban' && (
-            <div className="flex-1 overflow-x-auto custom-scrollbar">
-              <div className="flex gap-4 min-w-[1200px] h-full pb-4 items-start">
-                {columns.map((col) => {
-                  const colCases = filteredCases.filter((c) => {
-                    const raw = (c.status || '').toLowerCase();
-                    const clean = raw.replace(/_/g, '');
-                    return col.statuses.some((s) => s.toLowerCase() === raw || s.toLowerCase().replace(/_/g, '') === clean);
-                  });
+        {/* ── KANBAN VIEW ── */}
+        {viewMode === 'kanban' && (
+          <div className="flex-1 overflow-x-auto custom-scrollbar">
+            <div className="flex gap-4 min-w-[1200px] h-full pb-4 items-start">
+              {columns.map((col) => {
+                const colCases = filteredCases.filter((c) =>
+                  col.statuses.includes(c.status)
+                );
 
-                  return (
-                    <div
-                      key={col.id}
-                      className="flex-1 flex flex-col rounded-2xl border border-border bg-[var(--surface)] p-3 max-h-[calc(100vh-210px)]"
-                    >
-                      {/* Column Header */}
-                      <div className={`flex items-center justify-between border-b-2 ${col.color} pb-2 mb-3`}>
-                        <span className="font-heading font-bold text-xs text-foreground uppercase tracking-wider">
-                          {col.label}
-                        </span>
-                        <span className="rounded-full bg-card px-2 py-0.5 text-xs font-mono font-semibold text-muted-foreground">
-                          {colCases.length}
-                        </span>
-                      </div>
-
-                      {/* Column Cards */}
-                      <div className="flex-1 overflow-y-auto space-y-2.5 custom-scrollbar pr-1">
-                        {colCases.map((c) => (
-                          <div
-                            key={c.id}
-                            onClick={() => setSelectedCase(c)}
-                            className="cursor-pointer rounded-xl border border-border bg-card p-3 shadow-xs hover:border-[var(--brand-orange)] hover:shadow-md transition-all space-y-2"
-                          >
-                            <div className="flex items-center justify-between">
-                              <PriorityBadge priority={c.priority} size="sm" />
-                              <span className="font-mono text-[10px] text-muted-foreground font-semibold">
-                                {c.referenceNumber || `#${c.id.slice(0, 8).toUpperCase()}`}
-                              </span>
-                            </div>
-
-                            <h4 className="font-bold text-xs text-foreground line-clamp-1">
-                              {c.citizenName}
-                            </h4>
-
-                            <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
-                              {c.description}
-                            </p>
-
-                            <div className="flex items-center justify-between pt-1 border-t border-border/60 text-[10px] text-muted-foreground">
-                              <CategoryIcon category={c.category} showLabel />
-                              <div className="flex items-center gap-1 text-slate-400">
-                                <MapPin className="size-3" />
-                                <span>{c.location.district}</span>
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-
-                        {colCases.length === 0 && (
-                          <div className="p-6 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
-                            No cases in this stage
-                          </div>
-                        )}
-                      </div>
+                return (
+                  <div
+                    key={col.id}
+                    className="flex-1 flex flex-col rounded-2xl border border-border bg-[var(--surface)] p-3 max-h-[calc(100vh-210px)]"
+                  >
+                    {/* Column Header */}
+                    <div className={`flex items-center justify-between border-b-2 ${col.color} pb-2 mb-3`}>
+                      <span className="font-heading font-bold text-xs text-foreground uppercase tracking-wider">
+                        {col.label}
+                      </span>
+                      <span className="rounded-full bg-card px-2 py-0.5 text-xs font-mono font-semibold text-muted-foreground">
+                        {colCases.length}
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
-          {/* ── TABLE VIEW ── */}
-          {viewMode === 'table' && (
-            <div className="flex-1 rounded-2xl border border-border bg-card overflow-hidden flex flex-col shadow-sm">
-              <div className="flex-1 overflow-auto custom-scrollbar">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold sticky top-0">
-                    <tr>
-                      <th className="py-3 px-4">Case ID</th>
-                      <th className="py-3 px-4">Citizen</th>
-                      <th className="py-3 px-4">Priority</th>
-                      <th className="py-3 px-4">Category</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4">District</th>
-                      <th className="py-3 px-4">AI Score</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {filteredCases.map((c) => (
-                      <tr
-                        key={c.id}
-                        onClick={() => setSelectedCase(c)}
-                        className="cursor-pointer hover:bg-[var(--surface)] transition-colors"
-                      >
-                        <td className="py-3 px-4 font-mono font-bold text-primary">{c.referenceNumber || `#${c.id.slice(0, 8).toUpperCase()}`}</td>
-                        <td className="py-3 px-4 font-semibold text-foreground">{c.citizenName}</td>
-                        <td className="py-3 px-4">
-                          <PriorityBadge priority={c.priority} size="sm" />
-                        </td>
-                        <td className="py-3 px-4">
-                          <CategoryIcon category={c.category} showLabel />
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusBadge status={c.status} size="sm" />
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground">{c.location.district}</td>
-                        <td className="py-3 px-4 font-mono font-bold text-violet-600 dark:text-violet-400">
-                          {c.urgencyScore}%
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedCase(c);
-                            }}
-                          >
-                            <Eye className="size-3.5 mr-1" />
-                            Review
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    {/* Column Cards */}
+                    <div className="flex-1 overflow-y-auto space-y-2.5 custom-scrollbar pr-1">
+                      {colCases.map((c) => (
+                        <div
+                          key={c.id}
+                          onClick={() => setSelectedCase(c)}
+                          className="cursor-pointer rounded-xl border border-border bg-card p-3 shadow-xs hover:border-[var(--brand-orange)] hover:shadow-md transition-all space-y-2"
+                        >
+                          <div className="flex items-center justify-between">
+                            <PriorityBadge priority={c.priority} size="sm" />
+                            <span className="font-mono text-[10px] text-muted-foreground font-semibold">
+                              {c.id}
+                            </span>
+                          </div>
+
+                          <h4 className="font-bold text-xs text-foreground line-clamp-1">
+                            {c.citizenName}
+                          </h4>
+
+                          <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
+                            {c.description}
+                          </p>
+
+                          <div className="flex items-center justify-between pt-1 border-t border-border/60 text-[10px] text-muted-foreground">
+                            <CategoryIcon category={c.category} showLabel />
+                            <div className="flex items-center gap-1 text-slate-400">
+                              <MapPin className="size-3" />
+                              <span>{c.location.district}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {colCases.length === 0 && (
+                        <div className="p-6 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+                          No cases in this stage
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          )}
-        </QueryState>
+          </div>
+        )}
+
+        {/* ── TABLE VIEW ── */}
+        {viewMode === 'table' && (
+          <div className="flex-1 rounded-2xl border border-border bg-card overflow-hidden flex flex-col shadow-sm">
+            <div className="flex-1 overflow-auto custom-scrollbar">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold sticky top-0">
+                  <tr>
+                    <th className="py-3 px-4">Case ID</th>
+                    <th className="py-3 px-4">Citizen</th>
+                    <th className="py-3 px-4">Priority</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">District</th>
+                    <th className="py-3 px-4">AI Score</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {filteredCases.map((c) => (
+                    <tr
+                      key={c.id}
+                      onClick={() => setSelectedCase(c)}
+                      className="cursor-pointer hover:bg-[var(--surface)] transition-colors"
+                    >
+                      <td className="py-3 px-4 font-mono font-semibold text-primary">{c.id}</td>
+                      <td className="py-3 px-4 font-bold text-foreground">{c.citizenName}</td>
+                      <td className="py-3 px-4"><PriorityBadge priority={c.priority} size="sm" /></td>
+                      <td className="py-3 px-4"><CategoryIcon category={c.category} showLabel /></td>
+                      <td className="py-3 px-4"><StatusBadge status={c.status} size="sm" /></td>
+                      <td className="py-3 px-4 text-muted-foreground">{c.location.district}</td>
+                      <td className="py-3 px-4 font-mono font-bold text-violet-600 dark:text-violet-400">
+                        {c.aiRecommendation?.confidence || c.urgencyScore}%
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedCase(c);
+                          }}
+                        >
+                          <Eye className="size-3.5 mr-1" /> View
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* ── Case Inspection Dialog ── */}
         {selectedCase && (
-          <Dialog open={!!selectedCase} onOpenChange={(open) => !open && setSelectedCase(null)}>
+          <Dialog open={!!selectedCase} onOpenChange={() => setSelectedCase(null)}>
             <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto custom-scrollbar">
               <DialogHeader>
                 <div className="flex items-center gap-2 mb-1">
                   <PriorityBadge priority={selectedCase.priority} />
-                  <span className="font-mono text-xs text-muted-foreground">{selectedCase.referenceNumber || `#${selectedCase.id.slice(0, 8).toUpperCase()}`}</span>
+                  <span className="font-mono text-xs font-bold text-muted-foreground">
+                    {selectedCase.id}
+                  </span>
                 </div>
-                <DialogTitle className="font-heading text-lg font-bold text-foreground">
-                  Case Review: {selectedCase.citizenName}
+                <DialogTitle className="text-xl font-heading font-bold text-foreground">
+                  {selectedCase.citizenName}
                 </DialogTitle>
                 <DialogDescription className="text-xs text-muted-foreground">
-                  Logged from {selectedCase.location.address || selectedCase.location.district}
+                  Submitted {new Date(selectedCase.createdAt).toLocaleString()} | Location: {selectedCase.location.address || selectedCase.location.district}
                 </DialogDescription>
               </DialogHeader>
 
@@ -349,70 +315,59 @@ export default function CasesPage() {
                     </span>
                   </div>
                   <div className="space-y-1 text-muted-foreground">
-                    {selectedCase.aiRecommendation?.rationale?.map((r, idx) => (
+                    {selectedCase.aiRecommendation?.rationale.map((r, idx) => (
                       <p key={idx}>• {r}</p>
                     )) || <p>Prioritized based on household vulnerability and flood danger metrics.</p>}
                   </div>
                 </div>
 
                 {/* Workflow Transitions */}
-                {canManage && (
-                  <div className="pt-2 border-t border-border space-y-2">
-                    <p className="font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">
-                      Workflow Status Update
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={updateStatusMutation.isPending}
-                        onClick={() => handleUpdateStatus(selectedCase.id, 'under_review')}
-                      >
-                        Mark Under Review
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={updateStatusMutation.isPending}
-                        onClick={() => handleUpdateStatus(selectedCase.id, 'approved')}
-                        className="text-emerald-600 hover:text-emerald-700"
-                      >
-                        Approve Request
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={updateStatusMutation.isPending}
-                        onClick={() => handleUpdateStatus(selectedCase.id, 'allocated')}
-                        className="text-purple-600 hover:text-purple-700"
-                      >
-                        Allocate Depot Stock
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={updateStatusMutation.isPending}
-                        onClick={() => handleUpdateStatus(selectedCase.id, 'dispatched')}
-                        className="text-orange-600 hover:text-orange-700"
-                      >
-                        Dispatch Field Team
-                      </Button>
-                      <Button
-                        size="sm"
-                        disabled={updateStatusMutation.isPending}
-                        className="brand-gradient text-white ml-auto"
-                        onClick={() => handleUpdateStatus(selectedCase.id, 'delivered')}
-                      >
-                        {updateStatusMutation.isPending ? (
-                          <Loader2 className="size-4 mr-1.5 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="size-4 mr-1.5" />
-                        )}
-                        Mark Delivered & Close
-                      </Button>
-                    </div>
+                <div className="pt-2 border-t border-border space-y-2">
+                  <p className="font-semibold text-muted-foreground uppercase tracking-wider text-[11px]">
+                    Workflow Status Update
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleUpdateStatus(selectedCase.id, 'under_review')}
+                    >
+                      Mark Under Review
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleUpdateStatus(selectedCase.id, 'approved')}
+                      className="text-emerald-600 hover:text-emerald-700"
+                    >
+                      Approve Request
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleUpdateStatus(selectedCase.id, 'allocated')}
+                      className="text-purple-600 hover:text-purple-700"
+                    >
+                      Allocate Depot Stock
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleUpdateStatus(selectedCase.id, 'dispatched')}
+                      className="text-orange-600 hover:text-orange-700"
+                    >
+                      Dispatch Field Team
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="brand-gradient text-white ml-auto"
+                      onClick={() => handleUpdateStatus(selectedCase.id, 'delivered')}
+                    >
+                      <CheckCircle2 className="size-4 mr-1.5" />
+                      Mark Delivered & Close
+                    </Button>
                   </div>
-                )}
+                </div>
               </div>
             </DialogContent>
           </Dialog>

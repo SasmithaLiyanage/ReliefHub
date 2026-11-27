@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { motion } from 'motion/react';
 import { ArrowLeft, Building2, HandHeart, Phone, Users, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from '@/components/landing/brand-ui';
-import { DISASTER_HOTLINE, EASE_OUT, HERO_MEDIA } from '@/components/landing/config';
+import { DISASTER_HOTLINE, EASE_OUT } from '@/components/landing/config';
+import { AUTH_IMAGES, type GalleryImage } from '@/components/landing/gallery';
 import { SplitWords } from '@/components/landing/motion-primitives';
 
 type Pillar = { icon: LucideIcon; label: string };
@@ -23,7 +24,8 @@ export type AuthShowcaseProps = {
   headingAccent: string;
   description: string;
   pillars?: readonly Pillar[];
-  image: { src: string; mobileSrc: string; position?: string; credit: string };
+  /** Photograph for the panel – use a different gallery image on each auth page. */
+  image: GalleryImage & { credit?: string | null };
 };
 
 /** Content of the login page panel (unchanged from the original login design). */
@@ -34,12 +36,7 @@ export const LOGIN_SHOWCASE: AuthShowcaseProps = {
   description:
     'Connect with communities, coordinate relief efforts, and help deliver assistance where it matters most.',
   pillars: PILLARS,
-  image: {
-    src: HERO_MEDIA.poster,
-    mobileSrc: HERO_MEDIA.posterMobile,
-    position: '45% 60%',
-    credit: 'Image: The Independent',
-  },
+  image: AUTH_IMAGES.login,
 };
 
 export function LoginShowcase() {
@@ -65,28 +62,30 @@ export function AuthShowcase({
       transition={{ duration: 1.2, ease: EASE_OUT }}
       className="relative isolate flex min-h-[340px] motion-reduce:[clip-path:none!important] flex-col justify-between overflow-hidden bg-[#14152E] p-6 text-white sm:min-h-[400px] sm:p-10 lg:sticky lg:top-0 lg:h-svh lg:min-h-0 lg:p-12 xl:p-14"
     >
-      {/* Documentary still with a slow drift */}
-      <div aria-hidden className="absolute inset-0 -z-20">
-        <picture>
-          <source media="(max-width: 767px)" srcSet={image.mobileSrc} />
-          <img
-            src={image.src}
-            alt=""
-            fetchPriority="high"
-            className="login-drift absolute inset-0 h-full w-full object-cover"
-            style={{ objectPosition: image.position ?? '50% 50%' }}
-          />
-        </picture>
+      {/* Documentary photograph with a slow drift */}
+      <div className="absolute inset-0 -z-20">
+        {/* eslint-disable-next-line @next/next/no-img-element -- pre-optimised WebP with srcset (public/images/gallery) */}
+        <img
+          src={image.src}
+          srcSet={image.srcSet}
+          sizes="(min-width: 1024px) 52vw, 100vw"
+          width={image.width}
+          height={image.height}
+          alt={image.alt}
+          fetchPriority="high"
+          decoding="async"
+          className="login-drift absolute inset-0 h-full w-full object-cover"
+          style={{ objectPosition: image.position ?? '50% 50%' }}
+        />
       </div>
 
-      {/* Brand overlay */}
+      {/* Brand overlay – keeps the photo visible while protecting text contrast */}
       <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-        <div className="absolute inset-0 bg-gradient-to-t from-[#14152E] via-[#14152E]/55 to-[#14152E]/30" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#14152E]/70 to-transparent" />
-        <div className="landing-aurora absolute -bottom-40 -left-32 size-[34rem] rounded-full bg-[var(--brand-red)]/25 blur-[130px]" />
-        <div className="landing-aurora-alt absolute -right-24 top-10 size-[22rem] rounded-full bg-[var(--brand-orange)]/15 blur-[110px]" />
-        <div className="landing-grid absolute inset-0 opacity-[0.07]" />
-        <div className="landing-noise absolute inset-0 opacity-[0.06] mix-blend-overlay" />
+        <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-[#14152E]/75 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#14152E]/95 via-[#14152E]/55 to-[#14152E]/10 lg:from-[#14152E] lg:via-[#14152E]/45 lg:to-[#14152E]/5" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#14152E]/55 via-[#14152E]/10 to-transparent" />
+        <div className="landing-aurora absolute -bottom-40 -left-32 size-[34rem] rounded-full bg-[var(--brand-red)]/20 blur-[130px]" />
+        <div className="landing-noise absolute inset-0 opacity-[0.05] mix-blend-overlay" />
       </div>
 
       {/* Top bar */}
@@ -176,7 +175,7 @@ export function AuthShowcase({
             <Phone className="size-3.5 text-[var(--brand-orange)]" />
             In an emergency, call <strong className="text-white">{DISASTER_HOTLINE}</strong>
           </a>
-          <span className="text-[10px] text-white/40">{image.credit}</span>
+          {image.credit && <span className="text-[10px] text-white/40">{image.credit}</span>}
         </motion.div>
       </div>
     </motion.aside>

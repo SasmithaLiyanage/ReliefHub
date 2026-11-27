@@ -1,16 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getResources, getResourceDepots, getResourceAllocations, createResourceAllocation } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
+import { useQuery } from '@tanstack/react-query';
+import { getResources, getResourceDepots, getResourceAllocations } from '@/lib/api';
 import { AppShell } from '@/components/layout/app-shell';
-import { QueryState } from '@/components/shared/query-state';
 import { Resource, ResourceDepot, ResourceAllocation, ResourceType } from '@/types';
 import {
   Package, Truck, AlertTriangle, CheckCircle2, Warehouse,
   Search, Filter, Plus, ArrowUpRight, ArrowDownRight, Clock,
-  MapPin, ShieldAlert, RefreshCw, Loader2
+  MapPin, ShieldAlert, RefreshCw
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,8 +18,6 @@ import {
 import { toast } from 'sonner';
 
 export default function ResourcesPage() {
-  const queryClient = useQueryClient();
-  const { can } = useAuth();
   const [search, setSearch] = useState('');
   const [selectedDepot, setSelectedDepot] = useState<string>('all');
   const [selectedType, setSelectedType] = useState<string>('all');
@@ -30,7 +26,7 @@ export default function ResourcesPage() {
   const [allocateQty, setAllocateQty] = useState(50);
   const [recipient, setRecipient] = useState('Maligawatta Community Hall (Shelter-001)');
 
-  const { data: resources = [], isLoading, error, refetch } = useQuery({
+  const { data: resources = [], isLoading } = useQuery({
     queryKey: ['resources'],
     queryFn: () => getResources(),
   });
@@ -45,65 +41,43 @@ export default function ResourcesPage() {
     queryFn: () => getResourceAllocations(),
   });
 
-  const createAllocationMutation = useMutation({
-    mutationFn: (data: {
-      resourceId: string;
-      quantity: number;
-      requestId: string;
-      recipient: string;
-      unit?: string;
-      notes?: string;
-    }) => createResourceAllocation(data),
-    onSuccess: (_, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['resources'] });
-      queryClient.invalidateQueries({ queryKey: ['resourceAllocations'] });
-      setAllocationModalOpen(false);
-      toast.success(`Allocated ${vars.quantity} units to ${vars.recipient}`);
-    },
-    onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to create resource allocation';
-      toast.error(msg);
-    },
-  });
+  // Local state for interactive allocations
+  const [stock, setStock] = useState<Resource[] | null>(null);
+  const currentStock = stock || resources;
 
-  const lowStockCount = resources.filter(
+  const lowStockCount = currentStock.filter(
     (r) => r.availableQuantity <= r.reorderLevel
   ).length;
 
-  const totalAvailable = resources.reduce((acc, r) => acc + r.availableQuantity, 0);
+  const totalAvailable = currentStock.reduce((acc, r) => acc + r.availableQuantity, 0);
 
-  const filteredResources = resources.filter((r) => {
+  const filteredResources = currentStock.filter((r) => {
     if (search && !r.name.toLowerCase().includes(search.toLowerCase())) return false;
     if (selectedDepot !== 'all' && r.depotId !== selectedDepot) return false;
     if (selectedType !== 'all' && r.type !== selectedType) return false;
     return true;
   });
 
-  const canAllocate = can('allocate_resources');
-
   const handleConfirmAllocation = () => {
-    if (!canAllocate) {
-      toast.error('You do not have permission to allocate resources');
-      return;
-    }
     if (!targetResource) return;
-    if (allocateQty <= 0) {
-      toast.error('Please enter a positive allocation quantity');
-      return;
-    }
     if (allocateQty > targetResource.availableQuantity) {
       toast.error('Requested quantity exceeds available inventory');
       return;
     }
 
-    createAllocationMutation.mutate({
-      resourceId: targetResource.id,
-      quantity: allocateQty,
-      requestId: 'ALLOC-DIRECT',
-      recipient,
-      unit: targetResource.unit,
-      notes: `Allocated to ${recipient}`,
-    });
+    const updated = currentStock.map((r) =>
+      r.id === targetResource.id
+        ? {
+            ...r,
+            availableQuantity: r.availableQuantity - allocateQty,
+            allocatedQuantity: r.allocatedQuantity + allocateQty,
+          }
+        : r
+    );
+
+    setStock(updated);
+    setAllocationModalOpen(false);
+    toast.success(`Allocated ${allocateQty} ${targetResource.unit} of ${targetResource.name} to ${recipient}`);
   };
 
   return (
@@ -123,20 +97,18 @@ export default function ResourcesPage() {
             </p>
           </div>
 
-          {canAllocate && (
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={() => {
-                  setTargetResource(resources[0] || null);
-                  setAllocationModalOpen(true);
-                }}
-                className="brand-gradient text-white text-xs font-semibold shadow-sm"
-              >
-                <Plus className="size-3.5 mr-1.5" />
-                Quick Stock Allocation
-              </Button>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => {
+                setTargetResource(resources[0] || null);
+                setAllocationModalOpen(true);
+              }}
+              className="brand-gradient text-white text-xs font-semibold shadow-sm"
+            >
+              <Plus className="size-3.5 mr-1.5" />
+              Quick Stock Allocation
+            </Button>
+          </div>
         </div>
 
         {/* ── 4 KPI Summary Cards ── */}
@@ -160,7 +132,7 @@ export default function ResourcesPage() {
             <p className="font-heading text-2xl font-bold text-foreground mt-2">
               {depots.length}
             </p>
-            <span className="text-[10px] text-blue-600 font-medium">Regional hubs online</span>
+            <span className="text-[10px] text-blue-600 font-medium">Colombo, Gampaha, Ratnapura, Batticaloa</span>
           </div>
 
           <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
@@ -226,92 +198,79 @@ export default function ResourcesPage() {
           </select>
         </div>
 
-        {/* ── Inventory Table with QueryState ── */}
-        <QueryState
-          isLoading={isLoading}
-          error={error}
-          onRetry={() => refetch()}
-          isEmpty={filteredResources.length === 0}
-          emptyTitle="No resources found"
-          emptyMessage="No stockpile inventory items match your current filter."
-        >
-          <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
-            <div className="overflow-x-auto custom-scrollbar">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold">
-                  <tr>
-                    <th className="py-3 px-4">Supply Item</th>
-                    <th className="py-3 px-4">Category</th>
-                    <th className="py-3 px-4">Depot Location</th>
-                    <th className="py-3 px-4">Total Stock</th>
-                    <th className="py-3 px-4">Available</th>
-                    <th className="py-3 px-4">Stock Health</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {filteredResources.map((res) => {
-                    const isLow = res.availableQuantity <= res.reorderLevel;
-                    const availablePct = Math.round((res.availableQuantity / res.totalQuantity) * 100);
+        {/* ── Inventory Table ── */}
+        <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[var(--surface)] border-b border-border text-muted-foreground font-semibold">
+                <tr>
+                  <th className="py-3 px-4">Supply Item</th>
+                  <th className="py-3 px-4">Category</th>
+                  <th className="py-3 px-4">Depot Location</th>
+                  <th className="py-3 px-4">Total Stock</th>
+                  <th className="py-3 px-4">Available</th>
+                  <th className="py-3 px-4">Stock Health</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredResources.map((res) => {
+                  const isLow = res.availableQuantity <= res.reorderLevel;
+                  const availablePct = Math.round((res.availableQuantity / res.totalQuantity) * 100);
 
-                    return (
-                      <tr key={res.id} className="hover:bg-[var(--surface)] transition-colors">
-                        <td className="py-3.5 px-4 font-bold text-foreground">
-                          {res.name}
-                        </td>
-                        <td className="py-3.5 px-4 uppercase text-[10px] font-mono font-semibold text-muted-foreground">
-                          {res.type}
-                        </td>
-                        <td className="py-3.5 px-4 text-muted-foreground font-medium">
-                          {res.depotName}
-                        </td>
-                        <td className="py-3.5 px-4 font-mono">
-                          {res.totalQuantity.toLocaleString()} {res.unit}
-                        </td>
-                        <td className="py-3.5 px-4 font-mono font-bold text-foreground">
-                          {res.availableQuantity.toLocaleString()} {res.unit}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-24 rounded-full bg-[var(--surface)] border overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${
-                                  isLow ? 'bg-red-500' : 'bg-emerald-500'
-                                }`}
-                                style={{ width: `${availablePct}%` }}
-                              />
-                            </div>
-                            {isLow && (
-                              <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-[9px] font-bold text-red-600 dark:text-red-400">
-                                LOW
-                              </span>
-                            )}
+                  return (
+                    <tr key={res.id} className="hover:bg-[var(--surface)] transition-colors">
+                      <td className="py-3.5 px-4 font-bold text-foreground">
+                        {res.name}
+                      </td>
+                      <td className="py-3.5 px-4 uppercase text-[10px] font-mono font-semibold text-muted-foreground">
+                        {res.type}
+                      </td>
+                      <td className="py-3.5 px-4 text-muted-foreground font-medium">
+                        {res.depotName}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono">
+                        {res.totalQuantity.toLocaleString()} {res.unit}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono font-bold text-foreground">
+                        {res.availableQuantity.toLocaleString()} {res.unit}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 w-24 rounded-full bg-[var(--surface)] border overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                isLow ? 'bg-red-500' : 'bg-emerald-500'
+                              }`}
+                              style={{ width: `${availablePct}%` }}
+                            />
                           </div>
-                        </td>
-                        <td className="py-3.5 px-4 text-right">
-                          {canAllocate ? (
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              onClick={() => {
-                                setTargetResource(res);
-                                setAllocationModalOpen(true);
-                              }}
-                            >
-                              Allocate
-                            </Button>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground italic">View only</span>
+                          {isLow && (
+                            <span className="rounded bg-red-500/10 px-1.5 py-0.5 text-[9px] font-bold text-red-600 dark:text-red-400">
+                              LOW
+                            </span>
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-right">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => {
+                            setTargetResource(res);
+                            setAllocationModalOpen(true);
+                          }}
+                        >
+                          Allocate
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </QueryState>
+        </div>
 
         {/* ── Allocation Modal ── */}
         {targetResource && (
@@ -363,20 +322,8 @@ export default function ResourcesPage() {
                   <Button variant="outline" size="sm" onClick={() => setAllocationModalOpen(false)}>
                     Cancel
                   </Button>
-                  <Button
-                    size="sm"
-                    disabled={createAllocationMutation.isPending}
-                    className="brand-gradient text-white font-semibold"
-                    onClick={handleConfirmAllocation}
-                  >
-                    {createAllocationMutation.isPending ? (
-                      <>
-                        <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-                        Allocating…
-                      </>
-                    ) : (
-                      'Confirm & Dispatch'
-                    )}
+                  <Button size="sm" className="brand-gradient text-white font-semibold" onClick={handleConfirmAllocation}>
+                    Confirm & Dispatch
                   </Button>
                 </div>
               </div>

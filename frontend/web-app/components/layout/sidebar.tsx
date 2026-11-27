@@ -9,7 +9,7 @@ import {
   Heart, MessageSquare, Building2, ShieldCheck, BarChart3, Settings,
   ChevronLeft, ChevronRight, LogOut, UserCircle,
 } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -32,13 +32,8 @@ export function Sidebar() {
   const { user, canAccessNav, logout } = useAuth();
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
-  const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const visibleNav = mounted ? navConfig.filter((item) => canAccessNav(item.id)) : navConfig;
+  const visibleNav = navConfig.filter((item) => canAccessNav(item.id));
 
   return (
     <TooltipProvider delay={0}>
@@ -53,11 +48,13 @@ export function Sidebar() {
           'flex h-16 items-center border-b border-border px-4',
           collapsed ? 'justify-center' : 'gap-3'
         )}>
-          <div className="flex size-9 items-center justify-center rounded-lg bg-white">
+          <div className="flex size-9 shrink-0 items-center justify-center">
             <img
               src="/brand/Reliefhub_without_bg.png"
               alt="ReliefHub"
-              className="h-8 w-auto"
+              width={36}
+              height={36}
+              className="size-9 rounded-[10px]"
               onError={(e) => {
                 // Fallback if logo not found
                 (e.target as HTMLImageElement).style.display = 'none';
@@ -117,7 +114,7 @@ export function Sidebar() {
         <div className="border-t border-border p-3">
           {!collapsed && user && (
             <div className="mb-2 rounded-lg bg-[var(--surface)] p-2.5">
-              <p className="text-xs font-semibold text-foreground truncate">{user.name || user.email || 'User'}</p>
+              <p className="text-xs font-semibold text-foreground truncate">{user.name}</p>
               <p className="text-[10px] text-muted-foreground truncate">{user.organisation || user.role}</p>
             </div>
           )}
