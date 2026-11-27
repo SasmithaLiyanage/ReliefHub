@@ -42,7 +42,8 @@ export async function POST(req: NextRequest) {
     const normalizedUser = {
       id: user.id,
       email: user.email,
-      name: user.fullName,
+      name: user.fullName || user.email?.split('@')[0] || 'User',
+      fullName: user.fullName || user.email?.split('@')[0] || 'User',
       role: mappedRole,
       isActive: user.isActive,
       createdAt: new Date().toISOString(),

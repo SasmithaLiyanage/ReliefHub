@@ -34,6 +34,7 @@ public interface IAssistanceRequestRepository
         RequestCategory category,
         DateTime sinceUtc,
         CancellationToken ct = default);
+    Task<Guid> GetDefaultCrisisEventIdAsync(string? district, CancellationToken ct = default);
 }
 
 /// <summary>

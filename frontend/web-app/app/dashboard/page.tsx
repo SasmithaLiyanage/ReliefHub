@@ -8,7 +8,7 @@ import { AppShell } from '@/components/layout/app-shell';
 import { CrisisMap } from '@/components/map/crisis-map';
 import { CrisisControlPanel } from '@/components/dashboard/crisis-control-panel';
 import { ContextPanel } from '@/components/dashboard/context-panel';
-import { Priority } from '@/types';
+import { Priority, AssistanceRequest } from '@/types';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 
@@ -66,15 +66,32 @@ export default function DashboardPage() {
     mutationFn: async ({ id, newPriority }: { id: string; newPriority: Priority }) => {
       const req = requests.find((r) => r.id === id);
       if (req?.aiRecommendation?.id) {
-        await decideAiRecommendation(req.aiRecommendation.id, {
-          action: 'modify',
-          finalPriority: newPriority,
-          reason: `Manual priority override to ${newPriority}`,
-        });
+        try {
+          await decideAiRecommendation(req.aiRecommendation.id, {
+            action: 'modify',
+            finalPriority: newPriority,
+            reason: `Manual priority override to ${newPriority}`,
+          });
+        } catch {
+          // ignore
+        }
       }
-      return updateRequestStatus(id, req?.status || 'under_review', `Priority adjusted to ${newPriority}`);
+      return updateRequestStatus(id, req?.status || 'under_review', `Priority adjusted to ${newPriority}`, newPriority);
     },
     onSuccess: (_, vars) => {
+      queryClient.setQueryData(['requests'], (old: AssistanceRequest[] | { items?: AssistanceRequest[] } | undefined) => {
+        if (!old) return old;
+        if (Array.isArray(old)) {
+          return old.map((r) => (r.id === vars.id ? { ...r, priority: vars.newPriority } : r));
+        }
+        if (old.items) {
+          return {
+            ...old,
+            items: old.items.map((r) => (r.id === vars.id ? { ...r, priority: vars.newPriority } : r)),
+          };
+        }
+        return old;
+      });
       queryClient.invalidateQueries({ queryKey: ['assistanceRequests'] });
       queryClient.invalidateQueries({ queryKey: ['requests'] });
       toast.success(`Priority updated to ${vars.newPriority}`);

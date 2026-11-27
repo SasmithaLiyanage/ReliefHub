@@ -62,7 +62,9 @@ public static class DbSeeder
         await db.SaveChangesAsync();
 
         var users = await db.Users.ToListAsync();
-        var userByRole = users.ToDictionary(x => x.Role);
+        var userByRole = users
+            .GroupBy(x => x.Role)
+            .ToDictionary(g => g.Key, g => g.FirstOrDefault(u => u.Email.EndsWith("@reliefhub.org")) ?? g.First());
         var citizen = userByRole[UserRole.Citizen];
         var coordinator = userByRole[UserRole.EmergencyCoordinator];
         var caseManager = userByRole[UserRole.CaseManager];
@@ -135,7 +137,7 @@ public static class DbSeeder
             await db.SaveChangesAsync();
         }
         var resourceTypes = await db.ResourceTypes.ToListAsync();
-        var resourceByName = resourceTypes.ToDictionary(x => x.Name);
+        var resourceByName = resourceTypes.GroupBy(x => x.Name).ToDictionary(g => g.Key, g => g.First());
 
         if (!await db.Warehouses.AnyAsync())
         {

@@ -55,7 +55,12 @@ export function setupRealtimeConnection(
 ): () => void {
   if (typeof window === 'undefined') return () => {};
 
-  if (connection && connection.state === HubConnectionState.Connected) {
+  if (
+    connection &&
+    (connection.state === HubConnectionState.Connected ||
+      connection.state === HubConnectionState.Connecting ||
+      connection.state === HubConnectionState.Reconnecting)
+  ) {
     return () => {};
   }
 
@@ -70,7 +75,7 @@ export function setupRealtimeConnection(
       },
     })
     .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-    .configureLogging(LogLevel.Warning);
+    .configureLogging(LogLevel.Error);
 
   const newConnection = builder.build();
   connection = newConnection;
@@ -191,16 +196,31 @@ export function setupRealtimeConnection(
       isInitializing = false;
       stopFallbackPolling();
     })
-    .catch((_err) => {
+    .catch((err: unknown) => {
       isInitializing = false;
       startFallbackPolling(queryClient);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('stopped during negotiation')) {
+        return;
+      }
+      console.warn('[SignalR] Connection error:', msg);
     });
 
   return () => {
     stopFallbackPolling();
     if (newConnection) {
-      newConnection.stop().catch(() => {});
-      connection = null;
+      if (newConnection.state === HubConnectionState.Connected) {
+        newConnection.stop().catch(() => {});
+      } else if (newConnection.state === HubConnectionState.Connecting) {
+        setTimeout(() => {
+          if (newConnection.state === HubConnectionState.Connected) {
+            newConnection.stop().catch(() => {});
+          }
+        }, 1500);
+      }
+      if (connection === newConnection) {
+        connection = null;
+      }
     }
   };
 }

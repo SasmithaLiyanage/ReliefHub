@@ -73,9 +73,9 @@ export default function CasesPage() {
   }, [requests, search, priorityFilter, categoryFilter]);
 
   // Kanban column definitions
-  const columns: { id: string; label: string; statuses: RequestStatus[]; color: string }[] = [
+  const columns: { id: string; label: string; statuses: (RequestStatus | string)[]; color: string }[] = [
     { id: 'intake', label: 'Intake / Submitted', statuses: ['submitted'], color: 'border-blue-500' },
-    { id: 'review', label: 'Under Review', statuses: ['under_review'], color: 'border-amber-500' },
+    { id: 'review', label: 'Under Review', statuses: ['under_review', 'underreview', 'in_review'], color: 'border-amber-500' },
     { id: 'approved', label: 'Verified & Approved', statuses: ['verified', 'approved'], color: 'border-emerald-500' },
     { id: 'dispatched', label: 'Allocated & En Route', statuses: ['allocated', 'dispatched'], color: 'border-purple-500' },
     { id: 'delivered', label: 'Delivered / Resolved', statuses: ['delivered', 'closed'], color: 'border-slate-500' },
@@ -185,9 +185,11 @@ export default function CasesPage() {
             <div className="flex-1 overflow-x-auto custom-scrollbar">
               <div className="flex gap-4 min-w-[1200px] h-full pb-4 items-start">
                 {columns.map((col) => {
-                  const colCases = filteredCases.filter((c) =>
-                    col.statuses.includes(c.status)
-                  );
+                  const colCases = filteredCases.filter((c) => {
+                    const raw = (c.status || '').toLowerCase();
+                    const clean = raw.replace(/_/g, '');
+                    return col.statuses.some((s) => s.toLowerCase() === raw || s.toLowerCase().replace(/_/g, '') === clean);
+                  });
 
                   return (
                     <div

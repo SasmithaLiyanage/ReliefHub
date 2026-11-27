@@ -43,10 +43,10 @@ export async function GET(req: NextRequest) {
     }
 
     if (!accessToken) {
-      return NextResponse.json({ error: 'Unauthenticated' }, { status: 401 });
+      return NextResponse.json({ token: null, authenticated: false }, { status: 200 });
     }
 
-    return NextResponse.json({ token: accessToken });
+    return NextResponse.json({ token: accessToken, authenticated: true });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Internal Server Error';
     return NextResponse.json({ error: message }, { status: 500 });
