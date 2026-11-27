@@ -34,6 +34,7 @@ builder.Services.AddControllers()
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
+    c.CustomSchemaIds(type => type.FullName ?? type.Name);
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "ReliefHub API", Version = "v1" });
     var scheme = new OpenApiSecurityScheme
     {
