@@ -15,8 +15,9 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { VolunteerAvailabilityCard } from '@/components/user-portal/availability-card';
+import { useAuth } from '@/lib/auth';
 import { HERO_MEDIA } from '@/components/landing/config';
-import { useMyRequests, useMyTasks, useProfile, useVolunteerProfile } from '@/components/user-portal/queries';
+import { useMyRequests, useMyTasks, useProfile, useRealSession, useVolunteerProfile } from '@/components/user-portal/queries';
 import { ActivityFeed, buildActivity, RequestRow, RequestTracker } from '@/components/user-portal/requests';
 import {
   isActiveRequest,
@@ -110,12 +111,14 @@ function QuickActions() {
 /* ─── Page ──────────────────────────────────────────────────────────────── */
 
 export default function OverviewView() {
-  const profile = useProfile();
-  const requests = useMyRequests();
-  const volunteer = useVolunteerProfile();
-  const tasks = useMyTasks();
+  const { user } = useAuth();
+  const realSession = useRealSession() === true;
+  const profile = useProfile(realSession);
+  const requests = useMyRequests(realSession);
+  const volunteer = useVolunteerProfile(realSession);
+  const tasks = useMyTasks(realSession);
 
-  const first = profile.data?.fullName.split(' ')[0];
+  const first = (profile.data?.fullName ?? user?.name)?.split(' ')[0];
   const rows = requests.data ?? [];
   const active = rows.filter((r) => isActiveRequest(r.status));
   const resolved = rows.filter((r) => isResolvedRequest(r.status));

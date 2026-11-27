@@ -74,7 +74,7 @@ export function LandingFooter() {
               external: true,
             },
             { icon: LifeBuoy, title: 'Request assistance', sub: 'Citizen portal', href: ROUTES.getHelp },
-            { icon: UserPlus, title: 'Create an account', sub: 'Citizens & volunteers', href: ROUTES.getStarted },
+            { icon: UserPlus, title: 'Create an account', sub: 'Citizens & volunteers', href: '/register' },
             { icon: LogIn, title: 'Sign in', sub: 'Responders & partners', href: ROUTES.login },
           ].map((c, i) => {
             const inner = (

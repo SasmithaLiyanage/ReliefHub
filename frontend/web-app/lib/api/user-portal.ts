@@ -58,8 +58,12 @@ type Opts = { method?: string; body?: unknown; headers?: Record<string, string>;
 async function apiFetch<T>(path: string, { method = 'GET', body, headers = {}, auth = true }: Opts = {}): Promise<T> {
   const send = () => {
     const token = auth ? getAccessToken() : null;
-    return fetch(`${API_BASE}${path}`, {
+    // When using httpOnly-cookie sessions (from /api/auth/login), route through /api/proxy
+    // so Next.js attaches the Bearer access_token cookie and handles 401 refresh.
+    const url = auth && !token ? `/api/proxy${path}` : `${API_BASE}${path}`;
+    return fetch(url, {
       method,
+      credentials: 'include',
       headers: {
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),

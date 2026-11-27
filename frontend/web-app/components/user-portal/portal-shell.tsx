@@ -19,13 +19,11 @@ import {
   Home,
   LayoutDashboard,
   LifeBuoy,
-  LogIn,
   LogOut,
   Menu,
   Phone,
   Search,
   UserCircle,
-  UserPlus,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -436,8 +434,7 @@ function TopBar({
   };
 
   const signOut = () => {
-    logout();
-    router.push('/login');
+    void logout();
   };
 
   return (
@@ -537,66 +534,20 @@ function TopBar({
   );
 }
 
-/* ─── Sign-in gate (demo users / expired sessions) ──────────────────────── */
-
-function SignInGate() {
-  const pathname = usePathname();
-  const redirect = encodeURIComponent(pathname);
-  return (
-    <div className="grid min-h-[70vh] place-items-center px-4 py-16">
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: EASE_OUT }}
-        className="w-full max-w-md rounded-3xl border border-[var(--border-brand)] bg-white p-8 text-center shadow-[0_30px_60px_-30px_rgba(34,35,74,0.35)]"
-      >
-        <span className="mx-auto grid size-14 place-items-center rounded-2xl brand-gradient text-white shadow-[0_12px_28px_-12px_rgba(229,32,32,0.8)]">
-          <LogIn className="size-6" />
-        </span>
-        <h1 className="mt-5 font-heading text-2xl font-semibold tracking-tight text-[var(--navy)]">
-          Sign in to your dashboard
-        </h1>
-        <p className="mt-2 text-sm text-[var(--muted-text)]">
-          Your requests, volunteering and profile are tied to your ReliefHub account. Sign in or create a free account
-          to continue.
-        </p>
-        <div className="mt-7 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-          <Link
-            href={`/login?redirect=${redirect}`}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl brand-gradient px-5 text-sm font-semibold text-white"
-          >
-            <LogIn className="size-4" /> Sign in
-          </Link>
-          <Link
-            href="/register"
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[var(--border-brand)] px-5 text-sm font-semibold text-[var(--navy)] hover:bg-[var(--surface)]"
-          >
-            <UserPlus className="size-4" /> Create account
-          </Link>
-        </div>
-        <p className="mt-6 text-xs text-[var(--muted-text)]">
-          In an emergency, call{' '}
-          <a href={`tel:${DISASTER_HOTLINE}`} className="font-semibold text-[var(--navy)]">
-            {DISASTER_HOTLINE}
-          </a>
-          .
-        </p>
-      </motion.div>
-    </div>
-  );
-}
-
 /* ─── Shell ─────────────────────────────────────────────────────────────── */
 
 export function PortalShell({ children, area = 'citizen' }: { children: ReactNode; area?: PortalArea }) {
   const session = useRealSession();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const pathname = usePathname();
+  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const signedIn = session === true;
+  const hasAuth = signedIn || !!user;
   const profile = useProfile(signedIn);
   const requests = useMyRequests(signedIn && area === 'citizen');
   const volunteerStatus = useVolunteerStatus(signedIn && area === 'volunteer');
-  const expired = profile.error instanceof ApiError && profile.error.status === 401;
+  const expired = signedIn && profile.error instanceof ApiError && profile.error.status === 401;
   const badges: Badges = signedIn
     ? {
         activeRequests: requests.data?.filter((r) => isActiveRequest(r.status)).length,
@@ -604,8 +555,32 @@ export function PortalShell({ children, area = 'citizen' }: { children: ReactNod
       }
     : {};
 
-  const name = profile.data?.fullName ?? (signedIn ? user?.name : undefined);
-  const email = profile.data?.email ?? (signedIn ? user?.email : undefined);
+  useEffect(() => {
+    if (expired) {
+      void logout();
+      return;
+    }
+    if (session === false && !user) {
+      let cancelled = false;
+      fetch('/api/auth/me', { credentials: 'include' })
+        .then((res) => {
+          if (!cancelled && !res.ok) {
+            router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [expired, session, user, pathname, router, logout]);
+
+  const name = profile.data?.fullName ?? user?.name;
+  const email = profile.data?.email ?? user?.email;
 
   return (
     <div className="flex min-h-svh w-full bg-[var(--surface)] font-sans text-[var(--navy)] antialiased">
@@ -614,7 +589,7 @@ export function PortalShell({ children, area = 'citizen' }: { children: ReactNod
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onMenu={() => setMenuOpen(true)} name={name} email={email} area={area} />
         <main id="main" className="flex-1">
-          {session === null ? null : !signedIn || expired ? <SignInGate /> : children}
+          {session === null || !hasAuth || expired ? null : children}
         </main>
       </div>
     </div>

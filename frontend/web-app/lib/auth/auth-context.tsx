@@ -117,11 +117,57 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(DEMO_USERS.emergency_coordinator);
 
-  // Restore a real session saved by `signIn` (browser storage is only readable after hydration).
+  // Restore a real session saved by `signIn`, and verify/hydrate against httpOnly session cookies via /api/auth/me.
   useEffect(() => {
+    let cancelled = false;
     const stored = readStoredUser();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
-    if (stored) setUser(stored);
+    if (stored) {
+      if (!stored.name) {
+        stored.name = stored.email ? stored.email.split('@')[0] : 'User';
+      }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
+      setUser(stored);
+    }
+
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(async (res) => {
+        if (res.status === 401) {
+          if (!cancelled && stored) {
+            for (const s of [window.localStorage, window.sessionStorage]) {
+              s.removeItem('auth_user');
+              s.removeItem('auth_token');
+              s.removeItem('auth_refresh_token');
+              s.removeItem('auth_expires_at');
+            }
+            window.dispatchEvent(new Event('storage'));
+            setUser(null);
+          }
+          return null;
+        }
+        if (!res.ok) return null;
+        const data = (await res.json()) as { user?: User };
+        return data.user ?? null;
+      })
+      .then((me) => {
+        if (cancelled || !me) return;
+        if (!me.name) {
+          me.name = me.email ? me.email.split('@')[0] : 'User';
+        }
+        try {
+          window.localStorage.setItem('auth_user', JSON.stringify(me));
+          window.dispatchEvent(new Event('storage'));
+        } catch {
+          /* ignore storage errors */
+        }
+        setUser(me);
+      })
+      .catch(() => {
+        /* unauthenticated or offline */
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = useCallback((role: UserRole) => {
