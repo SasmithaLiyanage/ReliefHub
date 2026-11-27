@@ -53,6 +53,68 @@ public class VolunteersController : ControllerBase
     public async Task<ActionResult<VolunteerDto>> GetMine(CancellationToken ct)
         => Ok(await _volunteers.GetMineAsync(ActorId, ct));
 
+    /// <summary>Gets the signed-in volunteer's Go Online / Go Offline state.</summary>
+    [HttpGet("me/status")]
+    [Authorize(Policy = Policies.AuthenticatedUser)]
+    [ProducesResponseType(typeof(VolunteerOnlineStatusDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<VolunteerOnlineStatusDto>> GetMyStatus(CancellationToken ct)
+        => Ok(await _volunteers.GetMyOnlineStatusAsync(ActorId, ct));
+
+    /// <summary>Goes online (eligible for new opportunities/invitations) or offline. Never cancels accepted assignments.</summary>
+    [HttpPut("me/status")]
+    [Authorize(Policy = Policies.AuthenticatedUser)]
+    [ProducesResponseType(typeof(VolunteerOnlineStatusDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<VolunteerOnlineStatusDto>> SetMyStatus([FromBody] UpdateVolunteerOnlineStatusRequest req, CancellationToken ct)
+        => Ok(await _volunteers.SetMyOnlineStatusAsync(ActorId, req, Ip, ct));
+
+    /// <summary>Lists open volunteer tasks the signed-in volunteer can review and choose to accept.</summary>
+    [HttpGet("opportunities")]
+    [Authorize(Policy = Policies.AuthenticatedUser)]
+    [ProducesResponseType(typeof(VolunteerOpportunitiesDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<VolunteerOpportunitiesDto>> ListOpportunities(CancellationToken ct)
+        => Ok(await _volunteers.ListMyOpportunitiesAsync(ActorId, ct));
+
+    /// <summary>Signs the volunteer up for an open opportunity after they have reviewed it.</summary>
+    [HttpPost("opportunities/{taskId:guid}/accept")]
+    [Authorize(Policy = Policies.AuthenticatedUser)]
+    [ProducesResponseType(typeof(MyVolunteerAssignmentDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<MyVolunteerAssignmentDto>> AcceptOpportunity(Guid taskId, CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await _volunteers.AcceptOpportunityAsync(ActorId, taskId, Ip, ct));
+
+    /// <summary>Declines an open opportunity so it is no longer shown to this volunteer.</summary>
+    [HttpPost("opportunities/{taskId:guid}/decline")]
+    [Authorize(Policy = Policies.AuthenticatedUser)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeclineOpportunity(Guid taskId, CancellationToken ct)
+    {
+        await _volunteers.DeclineOpportunityAsync(ActorId, taskId, Ip, ct);
+        return NoContent();
+    }
+
+    /// <summary>Lists the signed-in volunteer's invitations, active assignments, and completed contributions.</summary>
+    [HttpGet("assignments/mine")]
+    [Authorize(Policy = Policies.AuthenticatedUser)]
+    [ProducesResponseType(typeof(IReadOnlyList<MyVolunteerAssignmentDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<MyVolunteerAssignmentDto>>> ListMyAssignments(CancellationToken ct)
+        => Ok(await _volunteers.ListMyAssignmentsAsync(ActorId, ct));
+
     /// <summary>Gets a volunteer profile by ID (coordinator or self).</summary>
     [HttpGet("{id:guid}")]
     [Authorize(Policy = Policies.AuthenticatedUser)]
