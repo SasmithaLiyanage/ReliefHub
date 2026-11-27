@@ -63,7 +63,7 @@ export default function CitizenPortalPage() {
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['assistanceRequests'] });
       queryClient.invalidateQueries({ queryKey: ['requests'] });
-      const refId = data.id || (data as unknown as { referenceNumber?: string }).referenceNumber || 'REQ-SUBMITTED';
+      const refId = (data as unknown as { referenceNumber?: string }).referenceNumber || data.id || 'REQ-SUBMITTED';
       setSubmittedRequestId(refId);
       setStep(4);
       toast.success('Emergency Assistance Request Submitted Successfully!');
@@ -147,7 +147,9 @@ export default function CitizenPortalPage() {
   };
 
   const trackedRequest = fetchedTrackedRequest || existingRequests.find(
-    (r) => r.id.toLowerCase() === trackQuery.trim().toLowerCase()
+    (r) =>
+      r.id.toLowerCase() === trackQuery.trim().toLowerCase() ||
+      (r as unknown as { referenceNumber?: string }).referenceNumber?.toLowerCase() === trackQuery.trim().toLowerCase()
   );
 
   return (

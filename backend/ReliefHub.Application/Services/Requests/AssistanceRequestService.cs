@@ -84,7 +84,17 @@ public class AssistanceRequestService : IAssistanceRequestService
             priority = Priority.Medium;
         }
 
-        // 3. Generate reference number e.g. REQ-2026-000123
+        // 3. Resolve CrisisEventId (auto-select active event if not supplied)
+        var crisisEventId = dto.CrisisEventId.HasValue && dto.CrisisEventId.Value != Guid.Empty
+            ? dto.CrisisEventId.Value
+            : await _requestRepo.GetDefaultCrisisEventIdAsync(dto.Location.District, ct);
+
+        if (crisisEventId == Guid.Empty)
+        {
+            throw new AppException(400, "No active crisis event is available to associate with this request.");
+        }
+
+        // 4. Generate reference number e.g. REQ-2026-000123
         var refNumber = await _requestRepo.GenerateReferenceNumberAsync(ct);
 
         var request = new AssistanceRequest
@@ -92,7 +102,7 @@ public class AssistanceRequestService : IAssistanceRequestService
             ReferenceNumber = refNumber,
             RequesterUserId = requesterUserId,
             HouseholdProfileId = dto.HouseholdId,
-            CrisisEventId = dto.CrisisEventId ?? Guid.Empty,
+            CrisisEventId = crisisEventId,
             Category = category,
             Priority = priority,
             DeclaredPriority = priority,

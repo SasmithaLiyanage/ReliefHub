@@ -130,6 +130,28 @@ public class AssistanceRequestRepository : IAssistanceRequestRepository
                         x.Status != RequestStatus.Rejected)
             .ToListAsync(ct);
     }
+
+    public async Task<Guid> GetDefaultCrisisEventIdAsync(string? district, CancellationToken ct = default)
+    {
+        if (!string.IsNullOrWhiteSpace(district))
+        {
+            var matched = await _db.CrisisEvents
+                .Where(c => c.Status == CrisisStatus.Active && c.District == district)
+                .Select(c => c.Id)
+                .FirstOrDefaultAsync(ct);
+            if (matched != Guid.Empty) return matched;
+        }
+
+        var first = await _db.CrisisEvents
+            .Where(c => c.Status == CrisisStatus.Active)
+            .OrderByDescending(c => c.StartedAtUtc)
+            .Select(c => c.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (first != Guid.Empty) return first;
+
+        return await _db.CrisisEvents.Select(c => c.Id).FirstOrDefaultAsync(ct);
+    }
 }
 
 /// <summary>
