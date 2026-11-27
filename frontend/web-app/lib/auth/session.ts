@@ -9,12 +9,13 @@
 import { API_BASE } from '@/lib/api';
 import type { User, UserRole } from '@/types';
 
-/** Shape returned by the backend (`AuthResponse` / `UserDto`, camelCase JSON). */
+/** Shape returned by the backend (`AuthResponse` / `UserDto`, camelCase JSON) or Next.js auth route. */
 interface ApiUser {
   id: string;
   email: string;
-  fullName: string;
-  role: string; // e.g. "EmergencyCoordinator"
+  fullName?: string;
+  name?: string;
+  role: string; // e.g. "EmergencyCoordinator" or "emergency_coordinator"
   isActive: boolean;
 }
 interface ApiAuthResponse {
@@ -63,14 +64,14 @@ export function mapApiRole(role: string): UserRole | null {
 }
 
 function toUser(u: ApiUser): User {
-  const role = mapApiRole(u.role);
-  if (!role) throw new AuthError('Your account role is not supported by this app yet.', null);
+  const role = mapApiRole(u.role) || (u.role as UserRole) || 'citizen';
+  const name = u.fullName || u.name || (u.email ? u.email.split('@')[0] : 'User');
   return {
     id: u.id,
     email: u.email,
-    name: u.fullName,
+    name,
     role,
-    isActive: u.isActive,
+    isActive: u.isActive ?? true,
     createdAt: new Date().toISOString(),
   };
 }
@@ -136,7 +137,9 @@ function clearAll() {
 export async function loginWithPassword(email: string, password: string, remember: boolean): Promise<User> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/auth/login`, {
+    // Call the Next.js /api/auth/login route so it can set the httpOnly access_token cookie
+    // that the proxy route reads for all subsequent API calls.
+    res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: email.trim(), password }),
@@ -200,20 +203,17 @@ export function readStoredUser(): User | null {
   }
 }
 
-/** Revokes the refresh token on the server (best effort) and clears the local session. */
+/** Revokes the session on the server and clears the local session + httpOnly cookies via /api/auth/logout. */
 export async function endSession(): Promise<void> {
   if (typeof window === 'undefined') return;
-  const refresh = localStorage.getItem(KEYS.refresh) ?? sessionStorage.getItem(KEYS.refresh);
   clearAll();
-  if (!refresh) return;
   try {
-    await fetch(`${API_BASE}/auth/logout`, {
+    await fetch('/api/auth/logout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: refresh }),
     });
   } catch {
-    /* offline – local session is already cleared */
+    /* offline / network error – local session is already cleared */
   }
 }
 

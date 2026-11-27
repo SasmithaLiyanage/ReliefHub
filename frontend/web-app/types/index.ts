@@ -75,6 +75,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  fullName?: string;
   role: UserRole;
   avatar?: string;
   phone?: string;
@@ -110,6 +111,7 @@ export interface CrisisEvent {
 
 export interface AssistanceRequest {
   id: string;
+  referenceNumber?: string;
   crisisEventId: string;
   citizenId: string;
   citizenName: string;

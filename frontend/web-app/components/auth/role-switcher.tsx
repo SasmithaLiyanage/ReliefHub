@@ -18,12 +18,24 @@ import { Shield } from 'lucide-react';
 export function RoleSwitcher() {
   const { user, switchRole } = useAuth();
 
-  if (!user) return null;
+  // RoleSwitcher is visible only to system_admin in development
+  if (!user || user.role !== 'system_admin' || process.env.NODE_ENV === 'production') {
+    return null;
+  }
 
   return (
     <div className="flex items-center gap-2">
       <Shield className="size-4 text-muted-foreground" />
-      <Select value={user.role} onValueChange={(v) => switchRole(v as UserRole)}>
+      <Select
+        value={user.role}
+        onValueChange={async (v) => {
+          try {
+            await switchRole(v as UserRole);
+          } catch {
+            // ignore
+          }
+        }}
+      >
         <SelectTrigger className="h-8 w-[200px] text-xs">
           <SelectValue />
         </SelectTrigger>
