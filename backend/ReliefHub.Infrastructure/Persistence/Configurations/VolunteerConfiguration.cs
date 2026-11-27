@@ -16,6 +16,9 @@ public sealed class VolunteerConfiguration : IEntityTypeConfiguration<Volunteer>
         builder.Property(x => x.Phone).HasMaxLength(40);
         builder.Property(x => x.HomeLatitude).HasPrecision(9, 6);
         builder.Property(x => x.HomeLongitude).HasPrecision(9, 6);
+        builder.Property(x => x.AddressText).HasMaxLength(500);
+        builder.Property(x => x.District).HasMaxLength(100);
+        builder.Property(x => x.Province).HasMaxLength(100);
         builder.Property(x => x.MaxTravelKm).HasPrecision(18, 2);
         builder.Property(x => x.Languages).HasMaxLength(500).IsRequired();
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsRequired();

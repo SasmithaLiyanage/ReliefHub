@@ -117,8 +117,9 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
 
-  // Restore a real session saved by `signIn`, or hydrate from httpOnly session cookies via /api/auth/me.
+  // Restore a real session saved by `signIn`, and verify/hydrate against httpOnly session cookies via /api/auth/me.
   useEffect(() => {
+    let cancelled = false;
     const stored = readStoredUser();
     if (stored) {
       if (!stored.name) {
@@ -126,12 +127,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from browser storage once on mount
       setUser(stored);
-      return;
     }
 
-    let cancelled = false;
     fetch('/api/auth/me', { credentials: 'include' })
       .then(async (res) => {
+        if (res.status === 401) {
+          if (!cancelled && stored) {
+            for (const s of [window.localStorage, window.sessionStorage]) {
+              s.removeItem('auth_user');
+              s.removeItem('auth_token');
+              s.removeItem('auth_refresh_token');
+              s.removeItem('auth_expires_at');
+            }
+            window.dispatchEvent(new Event('storage'));
+            setUser(null);
+          }
+          return null;
+        }
         if (!res.ok) return null;
         const data = (await res.json()) as { user?: User };
         return data.user ?? null;
@@ -150,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(me);
       })
       .catch(() => {
-        /* unauthenticated */
+        /* unauthenticated or offline */
       });
 
     return () => {

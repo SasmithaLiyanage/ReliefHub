@@ -288,6 +288,8 @@ public class ModuleBTests
             .ReturnsAsync((AssistanceRequest?)null);
         reqRepo.Setup(r => r.GenerateReferenceNumberAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync("REQ-2026-000042");
+        reqRepo.Setup(r => r.GetDefaultCrisisEventIdAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Guid.NewGuid());
 
         AssistanceRequest? savedRequest = null;
         reqRepo.Setup(r => r.AddAsync(It.IsAny<AssistanceRequest>(), It.IsAny<CancellationToken>()))

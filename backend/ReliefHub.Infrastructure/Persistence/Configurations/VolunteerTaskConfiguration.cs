@@ -18,6 +18,9 @@ public sealed class VolunteerTaskConfiguration : IEntityTypeConfiguration<Volunt
         builder.Property(x => x.Description).HasMaxLength(2000).IsRequired();
         builder.Property(x => x.Latitude).HasPrecision(9, 6);
         builder.Property(x => x.Longitude).HasPrecision(9, 6);
+        builder.Property(x => x.AddressText).HasMaxLength(500);
+        builder.Property(x => x.District).HasMaxLength(100);
+        builder.Property(x => x.Province).HasMaxLength(100);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.ToTable(t =>
         {
