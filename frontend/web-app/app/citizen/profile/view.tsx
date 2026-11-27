@@ -13,7 +13,8 @@ import {
   ShieldCheck,
   UserRound,
 } from 'lucide-react';
-import { useMyRequests, useMyTasks, useProfile, useVolunteerProfile } from '@/components/user-portal/queries';
+import { useAuth } from '@/lib/auth';
+import { useMyRequests, useMyTasks, useProfile, useRealSession, useVolunteerProfile } from '@/components/user-portal/queries';
 import { ActivityFeed, buildActivity } from '@/components/user-portal/requests';
 import { initials, isActiveRequest, isResolvedRequest, VERIFICATION } from '@/components/user-portal/status';
 import {
@@ -46,11 +47,21 @@ function Row({ icon: Icon, label, children }: { icon: typeof Mail; label: string
 }
 
 export default function ProfileView() {
-  const profile = useProfile();
-  const requests = useMyRequests();
-  const volunteer = useVolunteerProfile();
-  const tasks = useMyTasks();
-  const p = profile.data;
+  const { user } = useAuth();
+  const realSession = useRealSession() === true;
+  const profile = useProfile(realSession);
+  const requests = useMyRequests(realSession);
+  const volunteer = useVolunteerProfile(realSession);
+  const tasks = useMyTasks(realSession);
+  const p = profile.data ?? (user
+    ? {
+        id: user.id,
+        email: user.email,
+        fullName: user.name,
+        role: user.role === 'citizen' ? 'Citizen' : user.role,
+        isActive: user.isActive,
+      }
+    : undefined);
   const rows = requests.data ?? [];
   const activity = buildActivity(rows, tasks.data).slice(0, 6);
 
@@ -58,11 +69,11 @@ export default function ProfileView() {
     <Page>
       <PageHeader eyebrow="Account" title="My Profile" description="Your ReliefHub account and activity." />
 
-      {profile.isLoading ? (
+      {!p && profile.isLoading ? (
         <Panel>
           <SkeletonRows rows={2} />
         </Panel>
-      ) : profile.isError || !p ? (
+      ) : !p ? (
         <Panel>
           <ErrorState error={profile.error} onRetry={() => profile.refetch()} />
         </Panel>

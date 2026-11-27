@@ -334,6 +334,9 @@ public static class DbSeeder
                     Phone = volunteerUsers[i].Phone,
                     HomeLatitude = i == 3 ? 6.9850m : 6.9687m + i * 0.002m,
                     HomeLongitude = i == 3 ? 81.0550m : 79.9221m + i * 0.002m,
+                    AddressText = i == 3 ? "Passara Road, Badulla" : (i % 2 == 0 ? "Biyagama Road, Kelaniya" : "Kolonnawa Road, Colombo"),
+                    District = i == 3 ? "Badulla" : (i % 2 == 0 ? "Gampaha" : "Colombo"),
+                    Province = i == 3 ? "Uva" : "Western",
                     MaxTravelKm = 20m + (i * 5m),
                     Languages = i % 2 == 0 ? "si,en" : "si,ta,en",
                     VerificationStatus = verification[i],
@@ -364,6 +367,12 @@ public static class DbSeeder
             {
                 var crisis = i < 7 ? flood : landslide;
                 var area = crisis.Id == flood.Id ? floodAreas[i % floodAreas.Length] : landslideAreas[i % landslideAreas.Length];
+                var taskStatus = taskStatuses[i % taskStatuses.Length];
+                var isPast = taskStatus is VolunteerTaskStatus.Completed or VolunteerTaskStatus.Cancelled;
+                var startsAt = isPast ? now.AddDays(-2 - (i % 3)) : now.AddHours(2 + (i % 4) * 6);
+                var endsAt = isPast ? startsAt.AddHours(4) : now.AddDays(1 + (i % 5)).AddHours(4);
+                var district = crisis.Id == flood.Id ? (i % 2 == 0 ? "Gampaha" : "Colombo") : "Badulla";
+                var province = crisis.Id == flood.Id ? "Western" : "Uva";
                 tasks.Add(new VolunteerTask
                 {
                     CrisisEventId = crisis.Id,
@@ -375,9 +384,12 @@ public static class DbSeeder
                     VolunteersNeeded = 2 + i % 4,
                     Latitude = area.CenterLatitude,
                     Longitude = area.CenterLongitude,
-                    StartsAtUtc = now.AddDays(i % 4 - 1),
-                    EndsAtUtc = now.AddDays(i % 4 - 1).AddHours(4),
-                    Status = taskStatuses[i % taskStatuses.Length],
+                    AddressText = area.Name,
+                    District = district,
+                    Province = province,
+                    StartsAtUtc = startsAt,
+                    EndsAtUtc = endsAt,
+                    Status = taskStatus,
                     CreatedByUserId = volunteerCoordinator.Id,
                     CreatedAtUtc = now.AddDays(-i)
                 });
@@ -385,7 +397,13 @@ public static class DbSeeder
             db.VolunteerTasks.AddRange(tasks);
             await db.SaveChangesAsync();
             for (var i = 0; i < 5; i++)
-                db.TaskAssignments.Add(new TaskAssignment { VolunteerTaskId = tasks[i].Id, VolunteerId = (await db.Volunteers.OrderBy(x => x.CreatedAtUtc).Skip(i).FirstAsync()).Id, Status = i % 2 == 0 ? AssignmentStatus.Accepted : AssignmentStatus.Completed, OfferedAtUtc = now.AddDays(-i - 1), RespondedAtUtc = now.AddDays(-i), CompletedAtUtc = i % 2 == 1 ? now.AddDays(-i).AddHours(3) : null, HoursWorked = i % 2 == 1 ? 3.5m : null });
+                db.TaskAssignments.Add(new TaskAssignment { VolunteerTaskId = tasks[i].Id, VolunteerId = volunteers[i].Id, Status = i % 2 == 0 ? AssignmentStatus.Accepted : AssignmentStatus.Completed, OfferedAtUtc = now.AddDays(-i - 1), RespondedAtUtc = now.AddDays(-i), CompletedAtUtc = i % 2 == 1 ? now.AddDays(-i).AddHours(3) : null, HoursWorked = i % 2 == 1 ? 3.5m : null });
+            if (tasks.Count > 6 && volunteers.Count > 0)
+            {
+                db.TaskAssignments.AddRange(
+                    new TaskAssignment { VolunteerTaskId = tasks[5].Id, VolunteerId = volunteers[0].Id, Status = AssignmentStatus.Offered, OfferedAtUtc = now.AddHours(-3) },
+                    new TaskAssignment { VolunteerTaskId = tasks[6].Id, VolunteerId = volunteers[0].Id, Status = AssignmentStatus.Completed, OfferedAtUtc = now.AddDays(-3), RespondedAtUtc = now.AddDays(-3).AddHours(1), CompletedAtUtc = now.AddDays(-2), HoursWorked = 3.5m });
+            }
             await db.SaveChangesAsync();
         }
 

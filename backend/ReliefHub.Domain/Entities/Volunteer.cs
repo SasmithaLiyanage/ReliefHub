@@ -12,6 +12,9 @@ public class Volunteer
     public string? Phone { get; set; }
     public decimal? HomeLatitude { get; set; }
     public decimal? HomeLongitude { get; set; }
+    public string? AddressText { get; set; }
+    public string? District { get; set; }
+    public string? Province { get; set; }
     public decimal MaxTravelKm { get; set; }
     public string Languages { get; set; } = "";
     public VerificationStatus VerificationStatus { get; set; } = VerificationStatus.Pending;

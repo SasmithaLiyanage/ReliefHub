@@ -75,7 +75,7 @@ export function setupRealtimeConnection(
       },
     })
     .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
-    .configureLogging(LogLevel.Error);
+    .configureLogging(LogLevel.None);
 
   const newConnection = builder.build();
   connection = newConnection;
@@ -189,24 +189,36 @@ export function setupRealtimeConnection(
     startFallbackPolling(queryClient);
   });
 
-  // Start connection
-  newConnection
-    .start()
-    .then(() => {
+  // Start connection only if a real JWT hub token is available
+  let cancelled = false;
+  void getHubToken().then((token) => {
+    if (cancelled || !token) {
       isInitializing = false;
-      stopFallbackPolling();
-    })
-    .catch((err: unknown) => {
-      isInitializing = false;
-      startFallbackPolling(queryClient);
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('stopped during negotiation')) {
-        return;
+      if (connection === newConnection) {
+        connection = null;
       }
-      console.warn('[SignalR] Connection error:', msg);
-    });
+      return;
+    }
+
+    newConnection
+      .start()
+      .then(() => {
+        isInitializing = false;
+        stopFallbackPolling();
+      })
+      .catch((err: unknown) => {
+        isInitializing = false;
+        startFallbackPolling(queryClient);
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('stopped during negotiation')) {
+          return;
+        }
+        console.warn('[SignalR] Connection error:', msg);
+      });
+  });
 
   return () => {
+    cancelled = true;
     stopFallbackPolling();
     if (newConnection) {
       if (newConnection.state === HubConnectionState.Connected) {

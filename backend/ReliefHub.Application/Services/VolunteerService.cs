@@ -157,6 +157,9 @@ public partial class VolunteerService : IVolunteerService
                 Phone = req.Phone.Trim(),
                 HomeLatitude = req.Location.Lat,
                 HomeLongitude = req.Location.Lng,
+                AddressText = string.IsNullOrWhiteSpace(req.Location.Address) ? null : req.Location.Address.Trim(),
+                District = string.IsNullOrWhiteSpace(req.Location.District) ? null : req.Location.District.Trim(),
+                Province = string.IsNullOrWhiteSpace(req.Location.Province) ? null : req.Location.Province.Trim(),
                 MaxTravelKm = req.MaxTravelKm,
                 Languages = req.Languages is { Count: > 0 }
                     ? string.Join(',', req.Languages.Select(l => l.Trim().ToLowerInvariant()).Distinct())
@@ -398,6 +401,9 @@ public partial class VolunteerService : IVolunteerService
             task.Description = req.Description.Trim();
             task.Latitude = req.Location.Lat;
             task.Longitude = req.Location.Lng;
+            task.AddressText = string.IsNullOrWhiteSpace(req.Location.Address) ? null : req.Location.Address.Trim();
+            task.District = string.IsNullOrWhiteSpace(req.Location.District) ? null : req.Location.District.Trim();
+            task.Province = string.IsNullOrWhiteSpace(req.Location.Province) ? null : req.Location.Province.Trim();
             task.RequiredSkillId = skillId ?? task.RequiredSkillId;
             task.VolunteersNeeded = req.VolunteersNeeded;
             task.StartsAtUtc = starts;
@@ -756,7 +762,7 @@ public partial class VolunteerService : IVolunteerService
                 ip: ip, ct: innerCt);
 
             await _events.PublishAsync(
-                new AiRecommendationCreatedEvent(rec.Id, rec.Type, rec.RequestId, rec.TargetEntityId, rec.ConfidenceScore, now),
+                new Events.AiRecommendationCreatedEvent(rec.Id, rec.Type, rec.RequestId, rec.TargetEntityId, rec.ConfidenceScore, now),
                 innerCt);
 
             await _uow.SaveChangesAsync(innerCt);
@@ -1034,6 +1040,9 @@ public partial class VolunteerService : IVolunteerService
                 VolunteersNeeded = req.VolunteersNeeded,
                 Latitude = req.Location.Lat,
                 Longitude = req.Location.Lng,
+                AddressText = string.IsNullOrWhiteSpace(req.Location.Address) ? null : req.Location.Address.Trim(),
+                District = string.IsNullOrWhiteSpace(req.Location.District) ? null : req.Location.District.Trim(),
+                Province = string.IsNullOrWhiteSpace(req.Location.Province) ? null : req.Location.Province.Trim(),
                 StartsAtUtc = starts,
                 EndsAtUtc = ends,
                 Status = VolunteerTaskStatus.Assigned,
@@ -1200,7 +1209,7 @@ public partial class VolunteerService : IVolunteerService
             Name: user?.FullName ?? "Volunteer",
             Email: user?.Email ?? string.Empty,
             Phone: v.Phone ?? user?.Phone ?? string.Empty,
-            Location: new GeoLocationDto(v.HomeLatitude ?? 6.9271m, v.HomeLongitude ?? 79.8612m),
+            Location: new GeoLocationDto(v.HomeLatitude ?? 6.9271m, v.HomeLongitude ?? 79.8612m, v.AddressText, v.District, v.Province),
             Skills: skillNames,
             Availability: availDtos,
             Status: v.Status,
@@ -1302,7 +1311,7 @@ public partial class VolunteerService : IVolunteerService
             RequestId: t.RequestId,
             Title: t.Title,
             Description: t.Description,
-            Location: new GeoLocationDto(t.Latitude ?? 6.9271m, t.Longitude ?? 79.8612m),
+            Location: new GeoLocationDto(t.Latitude ?? 6.9271m, t.Longitude ?? 79.8612m, t.AddressText, t.District, t.Province),
             Status: t.Status,
             AssignedAt: assignment?.OfferedAtUtc ?? t.CreatedAtUtc,
             AcceptedAt: assignment?.RespondedAtUtc,

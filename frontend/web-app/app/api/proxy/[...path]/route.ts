@@ -6,6 +6,44 @@ if (process.env.NODE_ENV !== 'production') {
 
 const API_URL = process.env.API_URL || 'http://localhost:5100';
 
+type TokenPair = { accessToken: string; refreshToken: string };
+const inFlightRefreshes = new Map<string, Promise<TokenPair | null>>();
+const recentRefreshes = new Map<string, { tokens: TokenPair; expiresAt: number }>();
+
+async function refreshTokensOnce(refreshToken: string): Promise<TokenPair | null> {
+  const cached = recentRefreshes.get(refreshToken);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.tokens;
+  }
+
+  const existing = inFlightRefreshes.get(refreshToken);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = (async () => {
+    try {
+      const refreshRes = await fetch(`${API_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!refreshRes.ok) return null;
+      const data = (await refreshRes.json()) as TokenPair;
+      if (!data?.accessToken) return null;
+      recentRefreshes.set(refreshToken, { tokens: data, expiresAt: Date.now() + 5000 });
+      return data;
+    } catch {
+      return null;
+    } finally {
+      inFlightRefreshes.delete(refreshToken);
+    }
+  })();
+
+  inFlightRefreshes.set(refreshToken, promise);
+  return promise;
+}
+
 async function handleProxy(req: NextRequest, paramsPromise: Promise<{ path: string[] }>) {
   try {
     const { path } = await paramsPromise;
@@ -51,26 +89,14 @@ async function handleProxy(req: NextRequest, paramsPromise: Promise<{ path: stri
 
     // On 401, attempt refresh and retry once
     if (res.status === 401 && refreshToken) {
-      try {
-        const refreshRes = await fetch(`${API_URL}/api/auth/refresh`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
+      newTokens = await refreshTokensOnce(refreshToken);
+      if (newTokens?.accessToken) {
+        headers.set('Authorization', `Bearer ${newTokens.accessToken}`);
+        res = await fetch(targetUrl, {
+          method: req.method,
+          headers,
+          body,
         });
-
-        if (refreshRes.ok) {
-          newTokens = await refreshRes.json();
-          if (newTokens?.accessToken) {
-            headers.set('Authorization', `Bearer ${newTokens.accessToken}`);
-            res = await fetch(targetUrl, {
-              method: req.method,
-              headers,
-              body,
-            });
-          }
-        }
-      } catch {
-        // Retry failed, return original 401
       }
     }
 
