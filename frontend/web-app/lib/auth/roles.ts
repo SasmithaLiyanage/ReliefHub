@@ -279,13 +279,125 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
 };
 
 export function hasPermission(role: UserRole, permission: string): boolean {
-  return ROLE_CONFIGS[role].permissions.includes(permission);
+  return ROLE_CONFIGS[role]?.permissions.includes(permission) ?? false;
 }
 
 export function hasNavAccess(role: UserRole, navItem: string): boolean {
-  return ROLE_CONFIGS[role].navItems.includes(navItem);
+  return ROLE_CONFIGS[role]?.navItems.includes(navItem) ?? false;
 }
 
 export function getRoleLabel(role: UserRole): string {
-  return ROLE_CONFIGS[role].label;
+  return ROLE_CONFIGS[role]?.label ?? role;
 }
+
+/** Route access mapping matching Section 1 of api-contract.md */
+export const ROUTE_ACCESS: Record<string, UserRole[]> = {
+  '/citizen': ['citizen'],
+  '/dashboard': [
+    'emergency_coordinator',
+    'case_manager',
+    'resource_manager',
+    'shelter_admin',
+    'volunteer_coordinator',
+    'partner_officer',
+    'system_admin',
+  ],
+  '/cases': ['emergency_coordinator', 'case_manager', 'volunteer_coordinator', 'system_admin'],
+  '/resources': [
+    'emergency_coordinator',
+    'case_manager',
+    'resource_manager',
+    'shelter_admin',
+    'partner_officer',
+    'system_admin',
+  ],
+  '/shelters': [
+    'citizen',
+    'emergency_coordinator',
+    'case_manager',
+    'resource_manager',
+    'shelter_admin',
+    'volunteer_coordinator',
+    'donor_officer',
+    'partner_officer',
+    'system_admin',
+  ],
+  '/volunteers': ['emergency_coordinator', 'volunteer_coordinator', 'system_admin'],
+  '/donors': ['donor_officer', 'system_admin'],
+  '/communications': ['emergency_coordinator', 'system_admin'],
+  '/partners': ['emergency_coordinator', 'partner_officer', 'system_admin'],
+  '/ai-governance': ['emergency_coordinator', 'system_admin'],
+  '/analytics': ['emergency_coordinator', 'resource_manager', 'donor_officer', 'system_admin'],
+  '/admin': ['system_admin'],
+};
+
+/** Default home route for each role after sign-in */
+export const ROLE_HOME_ROUTE: Record<UserRole, string> = {
+  citizen: '/citizen',
+  emergency_coordinator: '/dashboard',
+  case_manager: '/dashboard',
+  resource_manager: '/dashboard',
+  shelter_admin: '/dashboard',
+  volunteer_coordinator: '/dashboard',
+  donor_officer: '/donors',
+  partner_officer: '/dashboard',
+  system_admin: '/dashboard',
+};
+
+/** Seeded demo accounts from backend DatabaseSeeder */
+export const DEMO_CREDENTIALS: Record<UserRole, { email: string; name: string; password: string; phone: string }> = {
+  citizen: {
+    email: 'citizen@reliefhub.org',
+    name: 'Kavindi Perera',
+    password: 'Demo@12345',
+    phone: '+94771234567',
+  },
+  emergency_coordinator: {
+    email: 'emergency_coordinator@reliefhub.org',
+    name: 'Nadeesha Perera',
+    password: 'Demo@12345',
+    phone: '+94771230001',
+  },
+  case_manager: {
+    email: 'case_manager@reliefhub.org',
+    name: 'Ruwan Jayasinghe',
+    password: 'Demo@12345',
+    phone: '+94771230002',
+  },
+  resource_manager: {
+    email: 'resource_manager@reliefhub.org',
+    name: 'Dilshan Silva',
+    password: 'Demo@12345',
+    phone: '+94771230003',
+  },
+  shelter_admin: {
+    email: 'shelter_admin@reliefhub.org',
+    name: 'Amali Fernando',
+    password: 'Demo@12345',
+    phone: '+94771230004',
+  },
+  volunteer_coordinator: {
+    email: 'volunteer_coordinator@reliefhub.org',
+    name: 'Suresh Kumar',
+    password: 'Demo@12345',
+    phone: '+94771230005',
+  },
+  donor_officer: {
+    email: 'donor_officer@reliefhub.org',
+    name: 'Maya de Alwis',
+    password: 'Demo@12345',
+    phone: '+94771230006',
+  },
+  partner_officer: {
+    email: 'partner_officer@reliefhub.org',
+    name: 'Anushka Wijesinghe',
+    password: 'Demo@12345',
+    phone: '+94771230007',
+  },
+  system_admin: {
+    email: 'system_admin@reliefhub.org',
+    name: 'Tharindu Silva',
+    password: 'Demo@12345',
+    phone: '+94771230008',
+  },
+};

@@ -115,7 +115,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(DEMO_USERS.emergency_coordinator);
+  const [user, setUser] = useState<User | null>(null);
 
   // Restore a real session saved by `signIn`, and verify/hydrate against httpOnly session cookies via /api/auth/me.
   useEffect(() => {
@@ -188,9 +188,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return created;
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
     setUser(null);
-    void endSession();
+    try {
+      await endSession();
+    } catch {
+      // ignore
+    }
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login';
+    }
   }, []);
 
   const switchRole = useCallback((role: UserRole) => {
