@@ -101,7 +101,9 @@ async function handleProxy(req: NextRequest, paramsPromise: Promise<{ path: stri
     }
 
     // Construct response back to client
-    const responseData = await res.arrayBuffer();
+    // 204/205/304 must not carry a body (the Response constructor throws), e.g. DELETE and mark-read endpoints.
+    const noBody = res.status === 204 || res.status === 205 || res.status === 304;
+    const responseData = noBody ? null : await res.arrayBuffer();
     const clientResponse = new NextResponse(responseData, {
       status: res.status,
       statusText: res.statusText,
