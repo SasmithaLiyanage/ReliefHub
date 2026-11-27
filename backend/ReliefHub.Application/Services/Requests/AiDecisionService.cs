@@ -17,6 +17,7 @@ public class AiDecisionService : IAiDecisionService
     private readonly IAssistanceRequestRepository _requestRepo;
     private readonly IAuditEventRepository _auditRepo;
     private readonly IAuditService _auditService;
+    private readonly IAiProvider _aiProvider;
     private readonly IOutbox _outbox;
     private readonly IUnitOfWork _uow;
 
@@ -26,6 +27,7 @@ public class AiDecisionService : IAiDecisionService
         IAssistanceRequestRepository requestRepo,
         IAuditEventRepository auditRepo,
         IAuditService auditService,
+        IAiProvider aiProvider,
         IOutbox outbox,
         IUnitOfWork uow)
     {
@@ -34,6 +36,7 @@ public class AiDecisionService : IAiDecisionService
         _requestRepo = requestRepo;
         _auditRepo = auditRepo;
         _auditService = auditService;
+        _aiProvider = aiProvider;
         _outbox = outbox;
         _uow = uow;
     }
@@ -288,5 +291,76 @@ public class AiDecisionService : IAiDecisionService
             Math.Round(overrideRate, 2),
             Math.Round(avgConfidence * 100m, 1),
             fallbackCount);
+    }
+
+    public async Task<AiRecommendationDto> AnalyzeRequestRealtimeAsync(
+        Guid requestId,
+        CancellationToken ct = default)
+    {
+        var req = await _requestRepo.GetByIdAsync(requestId, ct)
+            ?? throw new AppException(404, $"Assistance request {requestId} not found.");
+
+        var input = new AiTriageInput(
+            Category: req.Category.ToString().ToLowerInvariant(),
+            DeclaredUrgency: req.DeclaredPriority.ToString().ToLowerInvariant(),
+            PeopleAffected: req.PeopleAffected,
+            District: req.District ?? "Sri Lanka",
+            DescriptionCleaned: req.Description);
+
+        var result = await _aiProvider.AnalyzeRequestAsync(input, ct);
+
+        var rec = new AiRecommendation
+        {
+            Type = AiRecommendationType.Priority,
+            TargetEntityType = "AssistanceRequest",
+            TargetEntityId = req.Id,
+            RequestId = req.Id,
+            ModelName = result.IsFallback ? "HeuristicPriorityEngine" : "Gemini-2.0-Flash",
+            ModelVersion = result.IsFallback ? "v1.0-rules" : "v2.0",
+            InputSummary = $"People: {req.PeopleAffected}, Category: {req.Category}, District: {req.District ?? "Sri Lanka"}",
+            OutputJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                result.RecommendedCategory,
+                result.RecommendedPriority,
+                result.PriorityScore,
+                result.Confidence,
+                result.IsFallback
+            }),
+            SuggestedValue = result.RecommendedPriority,
+            ConfidenceScore = result.Confidence,
+            Rationale = result.Rationale,
+            IsFallbackRule = result.IsFallback,
+            Status = RecommendationStatus.Pending,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        await _aiRepo.AddAsync(rec, ct);
+        await _auditRepo.AddAsync(new AuditEvent
+        {
+            IsAiRelated = true,
+            Action = "AiTriageRealtime",
+            EntityType = "AssistanceRequest",
+            EntityId = req.Id.ToString(),
+            Details = $"Real-time AI triage via {rec.ModelName}: {rec.SuggestedValue} ({rec.ConfidenceScore * 100m:F0}%)",
+            NewValue = rec.SuggestedValue,
+            TimestampUtc = DateTime.UtcNow
+        }, ct);
+        await _uow.SaveChangesAsync(ct);
+
+        return new AiRecommendationDto(
+            rec.Id,
+            req.Id,
+            rec.SuggestedValue.ToLowerInvariant(),
+            result.PriorityScore,
+            rec.ConfidenceScore * 100m,
+            new[] { rec.Rationale },
+            new List<ResourceMatchDto>(),
+            null,
+            null,
+            null,
+            rec.CreatedAtUtc,
+            $"{rec.ModelName} {rec.ModelVersion}",
+            rec.Status.ToString().ToLowerInvariant(),
+            rec.IsFallbackRule);
     }
 }

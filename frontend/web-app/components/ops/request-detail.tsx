@@ -97,6 +97,10 @@ export function RequestDetailSheet({
     (v: { to: RequestStatus; note: string }) => requests.setStatus(r!.id, v.to, v.note),
     { success: (_, v) => `Case moved to ${statusLabel(v.to)}`, onSuccess: close },
   );
+  const analyzeAi = useOpsMutation(
+    (id: string) => ai.analyzeRequest(id),
+    { success: 'Gemini AI triage recommendation updated' },
+  );
   const escalate = useOpsMutation((note: string) => requests.escalate(r!.id, note), { success: 'Case escalated', onSuccess: close });
   const reject = useOpsMutation((note: string) => requests.reject(r!.id, note), { success: 'Case rejected', onSuccess: close });
   const closeCase = useOpsMutation((note: string) => requests.close(r!.id, note), { success: 'Case closed', onSuccess: close });
@@ -204,8 +208,26 @@ export function RequestDetailSheet({
 
             {/* ── AI recommendation ── */}
             {rec && (
-              <div className="space-y-2 rounded-xl border border-border p-3">
-                <SectionTitle actions={<Pill value={rec.status} />}>
+              <div className="space-y-2 rounded-xl border border-violet-500/25 bg-violet-500/5 p-3.5">
+                <SectionTitle
+                  actions={
+                    <div className="flex items-center gap-1.5">
+                      {canReviewAi && (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={analyzeAi.isPending}
+                          onClick={() => analyzeAi.mutate(r.id)}
+                          className="h-6 gap-1 text-[11px]"
+                        >
+                          <Sparkles className="size-3 text-violet-500" />
+                          {analyzeAi.isPending ? 'Analyzing…' : 'Re-run Gemini'}
+                        </Button>
+                      )}
+                      <Pill value={rec.status} />
+                    </div>
+                  }
+                >
                   <span className="inline-flex items-center gap-1">
                     <Sparkles className="size-3.5 text-[var(--brand-orange)]" /> AI triage recommendation
                   </span>

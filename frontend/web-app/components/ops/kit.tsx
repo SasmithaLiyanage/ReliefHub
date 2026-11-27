@@ -540,20 +540,20 @@ export function FormDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn('max-h-[90vh] overflow-y-auto', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')}>
+      <DialogContent className={cn('max-h-[88vh] overflow-hidden p-0 gap-0', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             onSubmit();
           }}
-          className="grid gap-5"
+          className="flex max-h-[88vh] flex-col"
         >
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            {description && <DialogDescription>{description}</DialogDescription>}
+          <DialogHeader className="border-b border-border/80 bg-gradient-to-r from-[var(--navy)]/[0.06] via-transparent to-[var(--brand-orange)]/[0.06] px-6 py-4 pr-12">
+            <DialogTitle className="font-heading text-base font-bold tracking-tight">{title}</DialogTitle>
+            {description && <DialogDescription className="text-xs leading-relaxed">{description}</DialogDescription>}
           </DialogHeader>
-          <div className="grid gap-3">{children}</div>
-          <DialogFooter>
+          <div className="grid gap-3.5 overflow-y-auto px-6 py-5">{children}</div>
+          <DialogFooter className="border-t border-border/70 bg-muted/25 px-6 py-3.5">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
               Cancel
             </Button>
@@ -653,15 +653,15 @@ export function DetailSheet({
   children: React.ReactNode;
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-xl data-[side=right]:sm:max-w-xl">
-        <SheetHeader className="border-b border-border p-5 pr-12">
-          <SheetTitle className="font-heading text-base">{title}</SheetTitle>
-          {description && <SheetDescription className="text-xs">{description}</SheetDescription>}
-        </SheetHeader>
-        <div className="space-y-5 p-5">{children}</div>
-      </SheetContent>
-    </Sheet>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[88vh] w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="shrink-0 border-b border-border/80 bg-gradient-to-r from-[var(--navy)]/[0.06] via-transparent to-[var(--brand-orange)]/[0.06] px-6 py-4 pr-12">
+          <DialogTitle className="font-heading text-base font-bold tracking-tight">{title}</DialogTitle>
+          {description && <DialogDescription className="text-xs leading-relaxed">{description}</DialogDescription>}
+        </DialogHeader>
+        <div className="space-y-5 overflow-y-auto px-6 py-5">{children}</div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

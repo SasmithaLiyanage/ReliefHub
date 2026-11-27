@@ -115,4 +115,17 @@ public class AiController : ControllerBase
         var stats = await _aiService.GetAiStatsAsync(ct);
         return Ok(stats);
     }
+
+    /// <summary>
+    /// Run real-time AI triage (via Gemini API with fallback) for an assistance request.
+    /// </summary>
+    [HttpPost("recommendations/analyze/{requestId:guid}")]
+    [Authorize(Policy = Policies.ReviewAiRecommendations)]
+    [ProducesResponseType(typeof(AiRecommendationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AiRecommendationDto>> AnalyzeRequestRealtime(Guid requestId, CancellationToken ct)
+    {
+        var rec = await _aiService.AnalyzeRequestRealtimeAsync(requestId, ct);
+        return Ok(rec);
+    }
 }
