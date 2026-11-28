@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { ROLE_CONFIGS } from '@/lib/auth/roles';
 import { allows } from '@/lib/ops/permissions';
-import { admin, crisis, partners } from '@/lib/ops/api';
+import { admin, ai, crisis, partners } from '@/lib/ops/api';
 import type { AdminAuditEvent, CrisisEvent, CrisisStatus, CrisisType, Severity, UserAccount } from '@/lib/ops/types';
 import type { UserRole } from '@/types';
 import {
@@ -419,13 +419,19 @@ function CrisisDialog({ c, onClose }: { c: CrisisEvent | null; onClose: () => vo
 /* ─── System health ─────────────────────────────────────────────────────── */
 
 function HealthTab({ q }: { q: ReturnType<typeof useQuery<import('@/lib/ops/types').SystemService[]>> }) {
+  const aiHealthQ = useQuery({
+    queryKey: ['ops', 'ai', 'health'],
+    queryFn: () => ai.health(),
+    refetchInterval: 30_000,
+  });
+  const aiH = aiHealthQ.data;
   const rows = q.data ?? [];
   return (
     <Panel
       title="System health"
       description="Refreshes every 30 seconds"
       actions={
-        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => q.refetch()} disabled={q.isFetching}>
+        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { q.refetch(); aiHealthQ.refetch(); }} disabled={q.isFetching}>
           <RefreshCw className={cn('size-3.5', q.isFetching && 'animate-spin')} /> Refresh
         </Button>
       }
@@ -445,6 +451,11 @@ function HealthTab({ q }: { q: ReturnType<typeof useQuery<import('@/lib/ops/type
                 {s.responseTimeMs != null ? ` · ${fmtNum(s.responseTimeMs)} ms` : ''}
                 {s.outboxBacklogCount != null ? ` · ${fmtNum(s.outboxBacklogCount)} queued` : ''}
               </p>
+              {s.id === 'svc-ai' && aiH && (
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  Model {aiH.model} · Key {aiH.apiKeyPresent ? 'SET' : 'NOT SET'} · Calls (1h) {aiH.callsLastHour} · Fallbacks {aiH.fallbackCountLastHour}
+                </p>
+              )}
               {s.fallbackMessage && <p className="mt-2 rounded-md bg-amber-50 p-2 text-[11px] text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">{s.fallbackMessage}</p>}
               {!!s.recentFailures?.length && (
                 <ul className="mt-2 space-y-1 text-[11px]">

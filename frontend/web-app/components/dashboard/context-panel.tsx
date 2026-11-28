@@ -47,9 +47,9 @@ export function ContextPanel({
   const [activeTab, setActiveTab] = useState<'ai' | 'details' | 'audit'>('ai');
   const [liveRec, setLiveRec] = useState<AssistanceRequest['aiRecommendation']>(null);
   const runGemini = useOpsMutation(
-    (id: string) => ai.analyzeRequest(id),
+    (id: string) => ai.reanalyse(id),
     {
-      success: 'Gemini AI triage recommendation updated',
+      success: 'AI analysis updated',
       onSuccess: (rec) => setLiveRec(rec),
     }
   );
@@ -252,16 +252,25 @@ export function ContextPanel({
                   ) : (
                     <RefreshCw className="size-3" />
                   )}
-                  {rec ? 'Re-run Gemini AI Analysis' : 'Run Gemini AI Analysis'}
+                  Re-run AI analysis
                 </Button>
               )}
 
               {rec ? (
                 <>
-                  <div className="flex items-center gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="text-muted-foreground">Recommended:</span>
                     <PriorityBadge priority={(rec.recommendedPriority as 'critical' | 'high' | 'medium' | 'low') || request.priority} size="sm" />
+                    <span className="font-mono text-[11px] font-semibold text-foreground">
+                      {Math.round(rec.urgencyScore)}/100
+                    </span>
+                    {rec.isFallbackRule && <Pill tone="amber" label="AI fallback" />}
                   </div>
+                  {rec.isFallbackRule && (
+                    <p className="rounded-md bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                      AI unavailable, using rules
+                    </p>
+                  )}
                   <div className="space-y-1">
                     <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Reasoning & Evidence
@@ -289,9 +298,15 @@ export function ContextPanel({
                     </div>
                   )}
                 </>
+              ) : request.aiStatus === 'analysing' ? (
+                <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/80 p-2.5 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin text-violet-500" />
+                  <span>Analysing request with Google Gemini AI…</span>
+                </div>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  No AI recommendation yet. Click above to run real-time Gemini AI triage.
+                  {request.aiStatus === 'failed' ? 'AI unavailable, using rules. ' : ''}
+                  No AI recommendation yet. Click above to run real-time AI analysis.
                 </p>
               )}
             </div>

@@ -25,6 +25,7 @@ export interface Paged<T> {
 /* ─── Enums (snake_case lower) ─────────────────────────────────────────── */
 
 export type Priority = 'critical' | 'high' | 'medium' | 'low';
+export type AiStatus = 'analysing' | 'ready' | 'fallback' | 'failed';
 /** Request statuses are emitted with ToLowerInvariant() (no underscores), e.g. `underreview`. */
 export type RequestStatus =
   | 'submitted'
@@ -201,6 +202,7 @@ export interface AssistanceRequest {
   duplicateOfRequestId?: Guid | null;
   isFlaggedSuspicious: boolean;
   suspiciousReason?: string | null;
+  aiStatus?: AiStatus;
 }
 
 export interface AiAuditEvent {
@@ -227,6 +229,18 @@ export interface AiStats {
   overrideRate: number;
   avgConfidence: number;
   fallbackCount: number;
+}
+
+export interface AiHealth {
+  geminiEnabled: boolean;
+  apiKeyPresent: boolean;
+  model: string;
+  lastSuccessUtc?: string | null;
+  lastErrorUtc?: string | null;
+  lastErrorMessage?: string | null;
+  callsLastHour: number;
+  fallbackCountLastHour: number;
+  averageLatencyMs: number;
 }
 
 export type DecisionAction = 'approve' | 'modify' | 'reject' | 'defer';

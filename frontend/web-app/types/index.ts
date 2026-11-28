@@ -6,6 +6,7 @@
 // ─── Enums ──────────────────────────────────────────────────
 
 export type Priority = 'critical' | 'high' | 'medium' | 'low';
+export type AiStatus = 'analysing' | 'ready' | 'fallback' | 'failed';
 export type RequestStatus =
   | 'submitted'
   | 'under_review'
@@ -135,6 +136,7 @@ export interface AssistanceRequest {
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+  aiStatus?: AiStatus;
 }
 
 export interface Evidence {
@@ -169,6 +171,8 @@ export interface AiRecommendation {
   alternativeAllocations?: AlternativeAllocation[];
   createdAt: string;
   modelVersion: string;
+  status?: string;
+  isFallbackRule?: boolean;
 }
 
 export interface ResourceMatch {

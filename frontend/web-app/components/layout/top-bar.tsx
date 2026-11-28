@@ -39,8 +39,9 @@ export function TopBar({ onOpenMenu }: { onOpenMenu?: () => void } = {}) {
   useEffect(() => {
     const stored = localStorage.getItem('theme');
     if (stored === 'dark') {
-      setIsDark(true);
       document.documentElement.classList.add('dark');
+      const id = window.setTimeout(() => setIsDark(true), 0);
+      return () => window.clearTimeout(id);
     }
   }, []);
 

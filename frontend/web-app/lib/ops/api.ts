@@ -120,8 +120,11 @@ export const ai = {
   audit: (p?: { action?: string; from?: string; to?: string; page?: number; pageSize?: number }) =>
     get<T.Paged<T.AiAuditEvent>>(`/ai/audit${qs({ pageSize: 100, ...p })}`),
   stats: () => get<T.AiStats>('/ai/stats'),
+  health: () => get<T.AiHealth>('/ai/health'),
+  reanalyse: (requestId: string) =>
+    send<T.AiRecommendation>('POST', `/ai/requests/${requestId}/reanalyse`),
   analyzeRequest: (requestId: string) =>
-    send<T.AiRecommendation>('POST', `/ai/recommendations/analyze/${requestId}`),
+    send<T.AiRecommendation>('POST', `/ai/requests/${requestId}/reanalyse`),
 };
 
 /* ─── Logistics (/api/inventory, /warehouses, /resource-types, /allocations, /dispatches, /logistics) ── */

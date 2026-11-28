@@ -80,7 +80,14 @@ export default function CasesPage() {
     suspicious: suspicious || undefined,
     pageSize: 200,
   };
-  const q = useQuery({ queryKey: ['ops', 'requests', 'list', params], queryFn: () => requests.list(params) });
+  const q = useQuery({
+    queryKey: ['ops', 'requests', 'list', params],
+    queryFn: () => requests.list(params),
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? [];
+      return items.some((r) => r.aiStatus === 'analysing') ? 3_000 : false;
+    },
+  });
   const rows = React.useMemo(() => q.data?.items ?? [], [q.data]);
   const total = q.data?.totalCount ?? 0;
 
@@ -106,8 +113,10 @@ export default function CasesPage() {
       key: 'flags',
       header: '',
       cell: (r) => (
-        <span className="flex gap-1">
+        <span className="flex items-center gap-1">
           {r.isFlaggedSuspicious && <ShieldAlert className="size-3.5 text-[var(--priority-critical)]" aria-label="Flagged suspicious" />}
+          {r.aiStatus === 'analysing' && <Pill tone="blue" label="Analysing" />}
+          {r.aiRecommendation?.isFallbackRule && <Pill tone="amber" label="AI fallback" />}
           {r.aiRecommendation?.status === 'pending' && <span className="size-2 rounded-full bg-[var(--brand-orange)]" title="AI recommendation awaiting review" />}
         </span>
       ),
@@ -200,9 +209,11 @@ export default function CasesPage() {
                             <span>{humanize(r.category)}</span>·<span>{r.location?.district || '—'}</span>·<span>{fmtAgo(r.createdAt)}</span>
                             {lane.statuses.length > 1 && <Pill value={r.status} className="ml-auto" />}
                           </div>
-                          {(r.isFlaggedSuspicious || r.aiRecommendation?.status === 'pending' || r.assignedTeam) && (
+                          {(r.isFlaggedSuspicious || r.aiStatus === 'analysing' || r.aiRecommendation?.isFallbackRule || r.aiRecommendation?.status === 'pending' || r.assignedTeam) && (
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {r.isFlaggedSuspicious && <Pill tone="red" label="Suspicious" />}
+                              {r.aiStatus === 'analysing' && <Pill tone="blue" label="Analysing" />}
+                              {r.aiRecommendation?.isFallbackRule && <Pill tone="amber" label="AI fallback" />}
                               {r.aiRecommendation?.status === 'pending' && <Pill tone="orange" label="AI review" />}
                               {r.assignedTeam && <Pill tone="gray" label={r.assignedTeam} />}
                             </div>
