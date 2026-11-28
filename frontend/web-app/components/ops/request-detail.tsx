@@ -157,6 +157,34 @@ export function RequestDetailSheet({
       onOpenChange={onOpenChange}
       title={r ? r.title || r.referenceNumber : 'Case'}
       description={r ? `${r.referenceNumber} · submitted ${fmtAgo(r.createdAt)} by ${r.citizenName}` : undefined}
+      headerExtra={r && (
+        <>
+          <Pill value={r.status} />
+          <Pill value={r.priority} label={`${humanize(r.priority)} priority`} />
+          <Pill value={r.category} tone="gray" />
+          {r.isFlaggedSuspicious && <Pill tone="red" label="Flagged suspicious" />}
+          {r.duplicateOfRequestId && <Pill tone="gray" label="Merged duplicate" />}
+        </>
+      )}
+      footer={r && canManage && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(NEXT_STATUS[r.status] ?? []).map((to) => (
+            <Button key={to} size="sm" className="gap-1.5 bg-[var(--action)] text-[var(--action-foreground)] hover:opacity-90" onClick={() => setDlg({ kind: 'status', to })}>
+              <Check className="size-3.5" /> Mark {statusLabel(to)}
+            </Button>
+          ))}
+          {OPEN_STATUSES.includes(r.status) && (
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setDlg({ kind: 'assign' })}>
+              <UserPlus className="size-3.5" /> Assign
+            </Button>
+          )}
+          {CAN_REJECT.includes(r.status) && (
+            <Button size="sm" variant="destructive" className="gap-1.5" onClick={() => setDlg({ kind: 'reject' })}>
+              <XCircle className="size-3.5" /> Reject
+            </Button>
+          )}
+        </div>
+      )}
     >
       <DataState query={q} rows={6}>
         {r && (
@@ -198,7 +226,7 @@ export function RequestDetailSheet({
                 <SectionTitle>Actions</SectionTitle>
                 <div className="flex flex-wrap gap-2">
                   {(NEXT_STATUS[r.status] ?? []).map((to) => (
-                    <Button key={to} size="sm" className="gap-1.5 bg-[var(--navy)] text-white hover:bg-[var(--navy)]/90" onClick={() => setDlg({ kind: 'status', to })}>
+                    <Button key={to} size="sm" className="gap-1.5 bg-[var(--action)] text-[var(--action-foreground)] hover:bg-[var(--action)]/90" onClick={() => setDlg({ kind: 'status', to })}>
                       <Check className="size-3.5" /> Mark {statusLabel(to)}
                     </Button>
                   ))}
@@ -391,7 +419,7 @@ export function RequestDetailSheet({
               <ol className="space-y-2 border-l border-border pl-4">
                 {[...(r.statusHistory ?? [])].reverse().map((h, i) => (
                   <li key={i} className="relative text-xs">
-                    <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-card bg-[var(--navy)]" />
+                    <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-card bg-[var(--brand-orange)]" />
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Pill value={h.status} />
                       <span className="text-muted-foreground">

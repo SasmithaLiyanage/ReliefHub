@@ -163,7 +163,7 @@ export default function AiGovernancePage() {
               <StatTile
                 label="Avg confidence"
                 icon={Cpu}
-                tone="purple"
+                tone="ai"
                 value={s ? fmtPct(pct01(s.avgConfidence), 0) : '—'}
                 loading={statsQ.isLoading}
                 hint={s ? `${fmtNum(s.fallbackCount)} rule-based fallbacks` : undefined}
