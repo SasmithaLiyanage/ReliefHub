@@ -63,11 +63,14 @@ export default function CasesPage() {
   const [openId, setOpenId] = React.useState<string | null>(null);
   const term = useDebounced(search);
 
-  // Accept ?search= from the global top-bar search without useSearchParams (keeps the page statically renderable).
+  // Accept ?search= and ?caseId=/?id= without useSearchParams (keeps the page statically renderable).
   React.useEffect(() => {
-    const s = new URLSearchParams(window.location.search).get('search');
+    const sp = new URLSearchParams(window.location.search);
+    const s = sp.get('search');
+    const c = sp.get('caseId') || sp.get('id');
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of the URL after hydration
     if (s) setSearch(s);
+    if (c) setOpenId(c);
   }, []);
 
   const params = {

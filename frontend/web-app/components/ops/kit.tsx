@@ -644,12 +644,16 @@ export function DetailSheet({
   onOpenChange,
   title,
   description,
+  headerExtra,
+  footer,
   children,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   title: React.ReactNode;
   description?: React.ReactNode;
+  headerExtra?: React.ReactNode;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -658,8 +662,10 @@ export function DetailSheet({
         <DialogHeader className="shrink-0 border-b border-border/80 bg-gradient-to-r from-[var(--navy)]/[0.06] via-transparent to-[var(--brand-orange)]/[0.06] px-6 py-4 pr-12">
           <DialogTitle className="font-heading text-base font-bold tracking-tight">{title}</DialogTitle>
           {description && <DialogDescription className="text-xs leading-relaxed">{description}</DialogDescription>}
+          {headerExtra && <div className="mt-2 flex flex-wrap items-center gap-1.5">{headerExtra}</div>}
         </DialogHeader>
         <div className="space-y-5 overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="shrink-0 border-t border-border/80 px-6 py-3">{footer}</div>}
       </DialogContent>
     </Dialog>
   );

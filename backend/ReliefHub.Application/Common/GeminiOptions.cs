@@ -10,9 +10,9 @@ public class GeminiOptions
 
     public bool Enabled { get; set; } = true;
     public string? ApiKey { get; set; }
-    public string Model { get; set; } = "gemini-3.8-flash";
+    public string Model { get; set; } = "gemini-3.1-flash-lite";
     public string BaseUrl { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
-    public int TimeoutSeconds { get; set; } = 15;
+    public int TimeoutSeconds { get; set; } = 25;
     public int MaxRetries { get; set; } = 2;
     public GeminiPriorityThresholds Thresholds { get; set; } = new();
 }

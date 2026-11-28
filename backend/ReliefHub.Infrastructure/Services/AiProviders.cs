@@ -119,7 +119,9 @@ public class GeminiAiProvider : IAiProvider
     {
         var apiKey = ResolveApiKey();
         bool keyPresent = !string.IsNullOrWhiteSpace(apiKey);
-        string model = string.IsNullOrWhiteSpace(_options.Model) ? "gemini-3.8-flash" : _options.Model.Trim();
+        string model = _config?["Gemini:Model"] ?? _options.Model;
+        if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
+        model = model.Trim();
         string baseUrl = string.IsNullOrWhiteSpace(_options.BaseUrl)
             ? "https://generativelanguage.googleapis.com/v1beta"
             : _options.BaseUrl.TrimEnd('/');
