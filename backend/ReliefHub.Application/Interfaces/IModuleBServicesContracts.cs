@@ -66,7 +66,15 @@ public record AiTriageInput(
     string DeclaredUrgency,
     int PeopleAffected,
     string? District,
-    string DescriptionCleaned);
+    string DescriptionCleaned,
+    string? Title = null,
+    int? HouseholdSize = null,
+    bool HasElderly = false,
+    bool HasChildren = false,
+    bool HasDisabledMember = false,
+    bool HasMedicalNeeds = false,
+    bool IsPregnant = false,
+    IReadOnlyList<string>? SpecialNeeds = null);
 
 public record AiTriageResult(
     string RecommendedCategory,
@@ -74,7 +82,13 @@ public record AiTriageResult(
     decimal PriorityScore,
     decimal Confidence,
     string Rationale,
-    bool IsFallback);
+    bool IsFallback,
+    bool IsLikelySpam = false,
+    IReadOnlyList<string>? MissingInformation = null,
+    string? ModelName = null,
+    string? ModelVersion = null,
+    string? FallbackReason = null,
+    string? RawOutputJson = null);
 
 /// <summary>
 /// File storage contract for request evidence files outside wwwroot.
