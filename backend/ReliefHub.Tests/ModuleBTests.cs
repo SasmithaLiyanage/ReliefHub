@@ -366,6 +366,7 @@ public class ModuleBTests
             Status = RecommendationStatus.Pending,
             SuggestedValue = "high",
             ConfidenceScore = 0.88m,
+            OutputJson = "{\"urgencyScore\":88}",
             Rationale = "Elderly person trapped in flooded house.",
             ModelName = "GeminiFlash",
             ModelVersion = "2.0"
@@ -374,7 +375,7 @@ public class ModuleBTests
         aiRepo.Setup(r => r.GetByIdAsync(recId, It.IsAny<CancellationToken>())).ReturnsAsync(recommendation);
         reqRepo.Setup(r => r.GetByIdAsync(requestId, It.IsAny<CancellationToken>())).ReturnsAsync(request);
 
-        var service = new AiDecisionService(aiRepo.Object, decisionRepo.Object, reqRepo.Object, auditRepo.Object, audit.Object, outbox.Object, uow.Object);
+        var service = new AiDecisionService(aiRepo.Object, decisionRepo.Object, reqRepo.Object, auditRepo.Object, audit.Object, Mock.Of<IAiProvider>(), outbox.Object, uow.Object);
 
         var dto = new DecisionRequestDto
         {
@@ -418,7 +419,7 @@ public class ModuleBTests
         reqRepo.Setup(r => r.GetByIdAsync(recommendation.RequestId.Value, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AssistanceRequest { Id = recommendation.RequestId.Value, Priority = Priority.Medium });
 
-        var service = new AiDecisionService(aiRepo.Object, decisionRepo.Object, reqRepo.Object, auditRepo.Object, audit.Object, outbox.Object, uow.Object);
+        var service = new AiDecisionService(aiRepo.Object, decisionRepo.Object, reqRepo.Object, auditRepo.Object, audit.Object, Mock.Of<IAiProvider>(), outbox.Object, uow.Object);
 
         var dto = new DecisionRequestDto
         {
@@ -471,7 +472,7 @@ public class ModuleBTests
         aiRepo.Setup(r => r.GetByIdAsync(recId, It.IsAny<CancellationToken>())).ReturnsAsync(recommendation);
         reqRepo.Setup(r => r.GetByIdAsync(requestId, It.IsAny<CancellationToken>())).ReturnsAsync(request);
 
-        var service = new AiDecisionService(aiRepo.Object, decisionRepo.Object, reqRepo.Object, auditRepo.Object, audit.Object, outbox.Object, uow.Object);
+        var service = new AiDecisionService(aiRepo.Object, decisionRepo.Object, reqRepo.Object, auditRepo.Object, audit.Object, Mock.Of<IAiProvider>(), outbox.Object, uow.Object);
 
         var dto = new DecisionRequestDto
         {
