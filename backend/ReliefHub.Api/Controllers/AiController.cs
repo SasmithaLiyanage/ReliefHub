@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using ReliefHub.Api.Hubs;
 using ReliefHub.Api.Security;
 using ReliefHub.Application.Common;
 using ReliefHub.Application.DTOs.Requests;
@@ -19,10 +21,12 @@ namespace ReliefHub.Api.Controllers;
 public class AiController : ControllerBase
 {
     private readonly IAiDecisionService _aiService;
+    private readonly IHubContext<OperationsHub>? _hubContext;
 
-    public AiController(IAiDecisionService aiService)
+    public AiController(IAiDecisionService aiService, IHubContext<OperationsHub>? hubContext = null)
     {
         _aiService = aiService;
+        _hubContext = hubContext;
     }
 
     private Guid CurrentUserId => Guid.Parse(User.FindFirst("sub")?.Value ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value
@@ -123,9 +127,52 @@ public class AiController : ControllerBase
     [Authorize(Policy = Policies.ReviewAiRecommendations)]
     [ProducesResponseType(typeof(AiRecommendationDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<AiRecommendationDto>> AnalyzeRequestRealtime(Guid requestId, CancellationToken ct)
+    public Task<ActionResult<AiRecommendationDto>> AnalyzeRequestRealtime(Guid requestId, CancellationToken ct)
+        => ReanalyseRequest(requestId, ct);
+
+    /// <summary>
+    /// Re-run real-time Gemini AI priority analysis for an assistance request.
+    /// </summary>
+    [HttpPost("requests/{id:guid}/reanalyse")]
+    [Authorize(Policy = Policies.ReviewAiRecommendations)]
+    [ProducesResponseType(typeof(AiRecommendationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<AiRecommendationDto>> ReanalyseRequest(Guid id, CancellationToken ct)
     {
-        var rec = await _aiService.AnalyzeRequestRealtimeAsync(requestId, ct);
+        var rec = await _aiService.AnalyzeRequestRealtimeAsync(id, ct);
+
+        if (_hubContext != null)
+        {
+            try
+            {
+                await _hubContext.Clients.All.SendAsync("AiRecommendationCreated", new
+                {
+                    id = rec.Id,
+                    requestId = rec.RequestId,
+                    recommendedPriority = rec.RecommendedPriority,
+                    urgencyScore = rec.UrgencyScore,
+                    confidence = rec.Confidence,
+                    isFallbackRule = rec.IsFallbackRule
+                }, ct);
+            }
+            catch
+            {
+                // Non-fatal broadcast failure
+            }
+        }
+
         return Ok(rec);
+    }
+
+    /// <summary>
+    /// Diagnostics endpoint exposing Gemini AI configuration status and 1-hour call telemetry.
+    /// </summary>
+    [HttpGet("health")]
+    [Authorize(Policy = Policies.AdminAccess)]
+    [ProducesResponseType(typeof(AiHealthDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AiHealthDto>> GetHealth(CancellationToken ct)
+    {
+        var health = await _aiService.GetHealthAsync(ct);
+        return Ok(health);
     }
 }

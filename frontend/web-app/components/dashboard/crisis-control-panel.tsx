@@ -122,9 +122,9 @@ export function CrisisControlPanel({
                 className={cn(
                   'group relative cursor-pointer rounded-xl border p-3 transition-all duration-200',
                   isSelected
-                    ? 'border-[var(--brand-orange)] bg-amber-500/5 shadow-md ring-2 ring-[var(--brand-orange)]/30'
-                    : 'border-border bg-card hover:border-slate-400/50 hover:bg-[var(--surface)]',
-                  isCritical && !isSelected && 'border-l-4 border-l-red-500'
+                    ? 'border-[var(--brand-orange)] bg-[color-mix(in_srgb,var(--brand-orange)_8%,var(--card))] shadow-sm ring-1 ring-[var(--brand-orange)]/40'
+                    : 'border-border bg-card hover:border-foreground/25 hover:bg-[var(--surface)]',
+                  isCritical && !isSelected && 'border-l-4 border-l-[var(--priority-critical)]'
                 )}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -155,19 +155,19 @@ export function CrisisControlPanel({
 
                 <div className="mt-2.5 flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
                   <div className="flex items-center gap-1 truncate">
-                    <MapPin className="size-3 shrink-0 text-slate-400" />
+                    <MapPin className="size-3 shrink-0 text-muted-foreground" />
                     <span className="truncate">{req.location?.district || req.location?.address || 'Sri Lanka'}</span>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
                     {req.aiRecommendation && (
-                      <span className="flex items-center gap-0.5 rounded bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-600 dark:text-violet-400">
-                        <Sparkles className="size-2.5" />
-                        {req.aiRecommendation.confidence}%
+                      <span className="flex items-center gap-0.5 rounded bg-[var(--ai-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--ai-foreground)] ring-1 ring-inset ring-[var(--ai-border)]">
+                        <Sparkles className="size-2.5 text-[var(--ai)]" />
+                        {Math.round(req.aiRecommendation.confidence > 1 ? req.aiRecommendation.confidence : req.aiRecommendation.confidence * 100)}%
                       </span>
                     )}
                     {req.duplicateFlags && req.duplicateFlags.length > 0 && (
-                      <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-400">
+                      <span className="rounded bg-[color-mix(in_srgb,var(--priority-medium)_18%,var(--card))] px-1.5 py-0.5 text-[9px] font-bold text-[color-mix(in_srgb,var(--priority-medium)_48%,black)] dark:text-[color-mix(in_srgb,var(--priority-medium)_45%,white)]">
                         DUP
                       </span>
                     )}

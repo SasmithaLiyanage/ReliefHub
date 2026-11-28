@@ -13,7 +13,7 @@ import { ai } from '@/lib/ops/api';
 import { useAuth } from '@/lib/auth';
 import { allows } from '@/lib/ops/permissions';
 import {
-  AlertTriangle, CheckCircle2, ExternalLink, Home, Loader2, MapPin, Package, RefreshCw, Sparkles, Users,
+  AlertTriangle, CheckCircle2, ExternalLink, Home, Loader2, MapPin, Package, RefreshCw, Sparkles, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -47,9 +47,9 @@ export function ContextPanel({
   const [activeTab, setActiveTab] = useState<'ai' | 'details' | 'audit'>('ai');
   const [liveRec, setLiveRec] = useState<AssistanceRequest['aiRecommendation']>(null);
   const runGemini = useOpsMutation(
-    (id: string) => ai.analyzeRequest(id),
+    (id: string) => ai.reanalyse(id),
     {
-      success: 'Gemini AI triage recommendation updated',
+      success: 'AI analysis updated',
       onSuccess: (rec) => setLiveRec(rec),
     }
   );
@@ -73,10 +73,10 @@ export function ContextPanel({
         </div>
 
         {/* Live Telemetry Stats */}
-        <div className="mt-4 space-y-2.5 rounded-xl border border-violet-500/20 bg-violet-500/5 p-3.5">
+        <div className="mt-4 space-y-2.5 rounded-xl border border-[var(--ai-border)] bg-[var(--ai-surface)] p-3.5">
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-              <Sparkles className="size-3.5 text-violet-500" />
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ai-foreground)]">
+              <Sparkles className="size-3.5 text-[var(--ai)]" />
               Live Operations Pulse
             </span>
             <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
@@ -180,7 +180,7 @@ export function ContextPanel({
             onClick={onClose}
             className="rounded-lg p-1 text-muted-foreground hover:bg-[var(--surface)] hover:text-foreground"
           >
-            ✕
+            <X className="size-4" />
           </button>
         </div>
 
@@ -220,11 +220,11 @@ export function ContextPanel({
         {activeTab === 'ai' && (() => {
           const rec = liveRec && liveRec.requestId === request.id ? liveRec : request.aiRecommendation;
           return (
-            <div className="space-y-3 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3.5">
+            <div className="space-y-3 rounded-xl border border-[var(--ai-border)] bg-[var(--ai-surface)] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
-                    <Sparkles className="size-4 text-violet-500" />
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--ai-foreground)]">
+                    <Sparkles className="size-4 text-[var(--ai)]" />
                     Gemini AI Triage
                   </span>
                   {rec && (
@@ -234,7 +234,7 @@ export function ContextPanel({
                   )}
                 </div>
                 {rec && (
-                  <ConfidenceRing value={Math.round(rec.confidence)} size={42} />
+                  <ConfidenceRing value={Math.round(rec.confidence > 1 ? rec.confidence : rec.confidence * 100)} size={42} />
                 )}
               </div>
 
@@ -245,30 +245,39 @@ export function ContextPanel({
                   variant="outline"
                   disabled={runGemini.isPending}
                   onClick={() => runGemini.mutate(request.id)}
-                  className="h-7 w-full gap-1.5 border-violet-500/30 bg-card text-xs text-violet-700 hover:bg-violet-500/10 dark:text-violet-300"
+                  className="h-7 w-full gap-1.5 border-[var(--ai-border)] bg-card text-xs text-[var(--ai-foreground)] hover:bg-[var(--ai-surface)]"
                 >
                   {runGemini.isPending ? (
                     <Loader2 className="size-3 animate-spin" />
                   ) : (
                     <RefreshCw className="size-3" />
                   )}
-                  {rec ? 'Re-run Gemini AI Analysis' : 'Run Gemini AI Analysis'}
+                  Re-run AI analysis
                 </Button>
               )}
 
               {rec ? (
                 <>
-                  <div className="flex items-center gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="text-muted-foreground">Recommended:</span>
                     <PriorityBadge priority={(rec.recommendedPriority as 'critical' | 'high' | 'medium' | 'low') || request.priority} size="sm" />
+                    <span className="font-mono text-[11px] font-semibold text-foreground">
+                      {Math.round(rec.urgencyScore)}/100
+                    </span>
+                    {rec.isFallbackRule && <Pill tone="amber" label="AI fallback" />}
                   </div>
+                  {rec.isFallbackRule && (
+                    <p className="rounded-md bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                      AI unavailable, using rules
+                    </p>
+                  )}
                   <div className="space-y-1">
                     <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Reasoning & Evidence
                     </p>
                     {rec.rationale.map((r, i) => (
                       <p key={i} className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground">
-                        <span className="font-bold text-violet-500">•</span>
+                        <span className="font-bold text-[var(--ai)]">•</span>
                         <span>{r}</span>
                       </p>
                     ))}
@@ -289,9 +298,15 @@ export function ContextPanel({
                     </div>
                   )}
                 </>
+              ) : request.aiStatus === 'analysing' ? (
+                <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/80 p-2.5 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin text-[var(--ai)]" />
+                  <span>Analysing request with Google Gemini AI…</span>
+                </div>
               ) : (
                 <p className="text-xs text-muted-foreground">
-                  No AI recommendation yet. Click above to run real-time Gemini AI triage.
+                  {request.aiStatus === 'failed' ? 'AI unavailable, using rules. ' : ''}
+                  No AI recommendation yet. Click above to run real-time AI analysis.
                 </p>
               )}
             </div>
@@ -345,11 +360,11 @@ export function ContextPanel({
         <Button
           type="button"
           onClick={() => onOpenFullModal(request.id)}
-          className="w-full bg-[var(--navy)] text-white hover:bg-[var(--navy)]/90"
+          className="w-full bg-[var(--action)] text-[var(--action-foreground)] hover:bg-[var(--action)]/90"
           size="sm"
         >
           <ExternalLink className="mr-1.5 size-3.5" />
-          Open Case Controls Popup
+          View full case
         </Button>
         {canManage && onApproveRequest && request.status !== 'approved' && (
           <Button

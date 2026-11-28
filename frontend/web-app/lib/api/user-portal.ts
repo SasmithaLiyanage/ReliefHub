@@ -169,6 +169,7 @@ export interface AssistanceRequest {
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string | null;
+  aiStatus?: 'analysing' | 'ready' | 'fallback' | 'failed';
 }
 
 export interface CreateRequestInput {

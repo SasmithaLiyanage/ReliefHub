@@ -44,6 +44,10 @@ export default function CommandCenterPage() {
   const reqQ = useQuery({
     queryKey: ['ops', 'requests', 'list', { crisisId }],
     queryFn: () => requestsApi.list({ crisisEventId: crisisId || undefined, pageSize: 200 }),
+    refetchInterval: (query) => {
+      const items = query.state.data?.items ?? [];
+      return items.some((r) => r.aiStatus === 'analysing') ? 3_000 : false;
+    },
   });
 
   const shelterQ = useQuery({

@@ -78,12 +78,39 @@ export function RequestDetailSheet({
   const canMerge = allows(role, 'approveCritical');
   const canReviewAi = allows(role, 'reviewAi');
 
+  const [timedOutForId, setTimedOutForId] = React.useState<string | null>(null);
+  const pollStartedAtRef = React.useRef<{ id: string | null; at: number }>({ id: null, at: 0 });
+
   const q = useQuery({
     queryKey: ['ops', 'requests', 'detail', requestId],
     queryFn: () => requests.get(requestId!),
     enabled: !!requestId,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data || data.aiStatus !== 'analysing') return false;
+      if (pollStartedAtRef.current.id !== data.id) {
+        pollStartedAtRef.current = { id: data.id, at: Date.now() };
+      }
+      if (Date.now() - pollStartedAtRef.current.at >= 30_000) {
+        return false;
+      }
+      return 3_000;
+    },
   });
   const r = q.data;
+  const rId = r?.id;
+  const rAiStatus = r?.aiStatus;
+  const pollTimedOut = !!rId && rAiStatus === 'analysing' && timedOutForId === rId;
+
+  React.useEffect(() => {
+    if (!rId || rAiStatus !== 'analysing') return;
+    if (pollStartedAtRef.current.id !== rId) {
+      pollStartedAtRef.current = { id: rId, at: Date.now() };
+    }
+    const remaining = Math.max(0, 30_000 - (Date.now() - pollStartedAtRef.current.at));
+    const timer = window.setTimeout(() => setTimedOutForId(rId), remaining);
+    return () => window.clearTimeout(timer);
+  }, [rId, rAiStatus]);
 
   type Dialog =
     | { kind: 'status'; to: RequestStatus }
@@ -98,8 +125,8 @@ export function RequestDetailSheet({
     { success: (_, v) => `Case moved to ${statusLabel(v.to)}`, onSuccess: close },
   );
   const analyzeAi = useOpsMutation(
-    (id: string) => ai.analyzeRequest(id),
-    { success: 'Gemini AI triage recommendation updated' },
+    (id: string) => ai.reanalyse(id),
+    { success: 'AI analysis updated' },
   );
   const escalate = useOpsMutation((note: string) => requests.escalate(r!.id, note), { success: 'Case escalated', onSuccess: close });
   const reject = useOpsMutation((note: string) => requests.reject(r!.id, note), { success: 'Case rejected', onSuccess: close });
@@ -130,6 +157,34 @@ export function RequestDetailSheet({
       onOpenChange={onOpenChange}
       title={r ? r.title || r.referenceNumber : 'Case'}
       description={r ? `${r.referenceNumber} · submitted ${fmtAgo(r.createdAt)} by ${r.citizenName}` : undefined}
+      headerExtra={r && (
+        <>
+          <Pill value={r.status} />
+          <Pill value={r.priority} label={`${humanize(r.priority)} priority`} />
+          <Pill value={r.category} tone="gray" />
+          {r.isFlaggedSuspicious && <Pill tone="red" label="Flagged suspicious" />}
+          {r.duplicateOfRequestId && <Pill tone="gray" label="Merged duplicate" />}
+        </>
+      )}
+      footer={r && canManage && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(NEXT_STATUS[r.status] ?? []).map((to) => (
+            <Button key={to} size="sm" className="gap-1.5 bg-[var(--action)] text-[var(--action-foreground)] hover:opacity-90" onClick={() => setDlg({ kind: 'status', to })}>
+              <Check className="size-3.5" /> Mark {statusLabel(to)}
+            </Button>
+          ))}
+          {OPEN_STATUSES.includes(r.status) && (
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setDlg({ kind: 'assign' })}>
+              <UserPlus className="size-3.5" /> Assign
+            </Button>
+          )}
+          {CAN_REJECT.includes(r.status) && (
+            <Button size="sm" variant="destructive" className="gap-1.5" onClick={() => setDlg({ kind: 'reject' })}>
+              <XCircle className="size-3.5" /> Reject
+            </Button>
+          )}
+        </div>
+      )}
     >
       <DataState query={q} rows={6}>
         {r && (
@@ -171,7 +226,7 @@ export function RequestDetailSheet({
                 <SectionTitle>Actions</SectionTitle>
                 <div className="flex flex-wrap gap-2">
                   {(NEXT_STATUS[r.status] ?? []).map((to) => (
-                    <Button key={to} size="sm" className="gap-1.5 bg-[var(--navy)] text-white hover:bg-[var(--navy)]/90" onClick={() => setDlg({ kind: 'status', to })}>
+                    <Button key={to} size="sm" className="gap-1.5 bg-[var(--action)] text-[var(--action-foreground)] hover:bg-[var(--action)]/90" onClick={() => setDlg({ kind: 'status', to })}>
                       <Check className="size-3.5" /> Mark {statusLabel(to)}
                     </Button>
                   ))}
@@ -207,7 +262,7 @@ export function RequestDetailSheet({
             )}
 
             {/* ── AI recommendation ── */}
-            {rec && (
+            {(rec || r.aiStatus === 'analysing' || r.aiStatus === 'failed' || canReviewAi) && (
               <div className="space-y-2 rounded-xl border border-violet-500/25 bg-violet-500/5 p-3.5">
                 <SectionTitle
                   actions={
@@ -220,11 +275,16 @@ export function RequestDetailSheet({
                           onClick={() => analyzeAi.mutate(r.id)}
                           className="h-6 gap-1 text-[11px]"
                         >
-                          <Sparkles className="size-3 text-violet-500" />
-                          {analyzeAi.isPending ? 'Analyzing…' : 'Re-run Gemini'}
+                          {analyzeAi.isPending ? (
+                            <Loader2 className="size-3 animate-spin text-violet-500" />
+                          ) : (
+                            <Sparkles className="size-3 text-violet-500" />
+                          )}
+                          {analyzeAi.isPending ? 'Analysing…' : 'Re-run AI analysis'}
                         </Button>
                       )}
-                      <Pill value={rec.status} />
+                      {rec?.isFallbackRule && <Pill tone="amber" label="AI fallback" />}
+                      {rec && <Pill value={rec.status} />}
                     </div>
                   }
                 >
@@ -232,26 +292,49 @@ export function RequestDetailSheet({
                     <Sparkles className="size-3.5 text-[var(--brand-orange)]" /> AI triage recommendation
                   </span>
                 </SectionTitle>
-                <KV
-                  cols={3}
-                  items={[
-                    ['Suggested priority', <Pill key="p" value={rec.recommendedPriority} />],
-                    ['Urgency score', Math.round(rec.urgencyScore)],
-                    ['Confidence', `${Math.round((rec.confidence > 1 ? rec.confidence / 100 : rec.confidence) * 100)}%`],
-                  ]}
-                />
-                <Meter value={rec.confidence > 1 ? rec.confidence : rec.confidence * 100} tone="orange" />
-                {rec.rationale?.length > 0 && (
-                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
-                    {rec.rationale.map((x, i) => (
-                      <li key={i}>{x}</li>
-                    ))}
-                  </ul>
+
+                {!rec && r.aiStatus === 'analysing' && !pollTimedOut && (
+                  <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/80 p-2.5 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin text-[var(--brand-orange)]" />
+                    <span>Analysing request with Google Gemini AI…</span>
+                  </div>
                 )}
-                <p className="text-[10px] text-muted-foreground">
-                  Model {rec.modelVersion}
-                  {rec.isFallbackRule ? ' · rule-based fallback' : ''} · {fmtDate(rec.createdAt)}
-                </p>
+
+                {!rec && (r.aiStatus === 'failed' || pollTimedOut) && (
+                  <p className="rounded-lg border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+                    AI unavailable, using rules
+                  </p>
+                )}
+
+                {rec && (
+                  <>
+                    {rec.isFallbackRule && (
+                      <p className="rounded-lg border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+                        AI unavailable, using rules
+                      </p>
+                    )}
+                    <KV
+                      cols={3}
+                      items={[
+                        ['Suggested priority', <Pill key="p" value={rec.recommendedPriority} />],
+                        ['Urgency score', `${Math.round(rec.urgencyScore)} / 100`],
+                        ['Confidence', `${Math.round((rec.confidence > 1 ? rec.confidence / 100 : rec.confidence) * 100)}%`],
+                      ]}
+                    />
+                    <Meter value={rec.confidence > 1 ? rec.confidence : rec.confidence * 100} tone="orange" />
+                    {rec.rationale?.length > 0 && (
+                      <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                        {rec.rationale.map((x, i) => (
+                          <li key={i}>{x}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <p className="text-[10px] text-muted-foreground">
+                      Model {rec.modelVersion}
+                      {rec.isFallbackRule ? ' · AI fallback' : ''} · {fmtDate(rec.createdAt)}
+                    </p>
+                  </>
+                )}
                 {recPending && canReviewAi && (
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button size="sm" className="gap-1.5 bg-[var(--priority-low)] text-white hover:bg-[var(--priority-low)]/90" onClick={() => setDlg({ kind: 'ai', action: 'approve' })}>
@@ -269,11 +352,11 @@ export function RequestDetailSheet({
                   </div>
                 )}
                 {r.humanDecision && (
-                  <p className="rounded-lg bg-[var(--surface)] p-2 text-[11px] text-muted-foreground dark:bg-background">
+                  <div className="rounded-lg bg-[var(--surface)] p-2 text-[11px] text-muted-foreground dark:bg-background">
                     {humanize(r.humanDecision.action)} by {r.humanDecision.userName} ({humanize(r.humanDecision.userRole)}) ·{' '}
                     {humanize(r.humanDecision.originalPriority)} → {humanize(r.humanDecision.finalPriority)}
                     {r.humanDecision.reason ? ` · “${r.humanDecision.reason}”` : ''}
-                  </p>
+                  </div>
                 )}
               </div>
             )}
@@ -336,7 +419,7 @@ export function RequestDetailSheet({
               <ol className="space-y-2 border-l border-border pl-4">
                 {[...(r.statusHistory ?? [])].reverse().map((h, i) => (
                   <li key={i} className="relative text-xs">
-                    <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-card bg-[var(--navy)]" />
+                    <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border-2 border-card bg-[var(--brand-orange)]" />
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Pill value={h.status} />
                       <span className="text-muted-foreground">

@@ -51,3 +51,37 @@ public interface IUnitOfWork
     Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct = default);
     Task ExecuteInTransactionAsync(Func<CancellationToken, Task> action, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Optional real-time push dispatcher (implemented in ReliefHub.Api via SignalR OperationsHub).
+/// </summary>
+public interface IRealtimeNotifier
+{
+    Task NotifyAllAsync(string eventName, object payload, CancellationToken ct = default);
+}
+
+/// <summary>
+/// In-memory sliding-window diagnostics tracker for Gemini AI calls and fallbacks.
+/// </summary>
+public interface IAiDiagnosticsService
+{
+    void RecordCall(bool success, bool usedFallback, long latencyMs, string? errorMessage = null);
+    AiDiagnosticsSnapshot GetSnapshot();
+}
+
+public record AiDiagnosticsSnapshot(
+    DateTime? LastSuccessUtc,
+    DateTime? LastErrorUtc,
+    string? LastErrorMessage,
+    int CallsLastHour,
+    int FallbackCountLastHour,
+    double AverageLatencyMs);
+
+/// <summary>
+/// Runtime configuration summary for Gemini AI without exposing raw secrets to Application layer.
+/// </summary>
+public interface IAiRuntimeConfig
+{
+    ReliefHub.Application.Common.GeminiOptions Options { get; }
+    bool ApiKeyPresent { get; }
+}

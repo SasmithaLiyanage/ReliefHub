@@ -61,3 +61,23 @@ export async function getAiStats(): Promise<{
 }> {
   return apiClient('/ai/stats');
 }
+
+export async function reanalyseRequest(requestId: string): Promise<AiRecommendation> {
+  return apiClient<AiRecommendation>(`/ai/requests/${requestId}/reanalyse`, {
+    method: 'POST',
+  });
+}
+
+export async function getAiHealth(): Promise<{
+  geminiEnabled: boolean;
+  apiKeyPresent: boolean;
+  model: string;
+  lastSuccessUtc?: string | null;
+  lastErrorUtc?: string | null;
+  lastErrorMessage?: string | null;
+  callsLastHour: number;
+  fallbackCountLastHour: number;
+  averageLatencyMs: number;
+}> {
+  return apiClient('/ai/health');
+}

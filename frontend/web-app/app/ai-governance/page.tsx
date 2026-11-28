@@ -95,7 +95,17 @@ export default function AiGovernancePage() {
       hideSm: true,
       cell: (r) => <span className="line-clamp-2 max-w-sm text-muted-foreground">{r.rationale?.join(' · ') || '—'}</span>,
     },
-    { key: 'model', header: 'Model', hideSm: true, cell: (r) => <span className="text-[11px]">{r.modelVersion}{r.isFallbackRule ? ' · fallback' : ''}</span> },
+    {
+      key: 'model',
+      header: 'Model',
+      hideSm: true,
+      cell: (r) => (
+        <span className="inline-flex items-center gap-1.5 text-[11px]">
+          <span>{r.modelVersion}</span>
+          {r.isFallbackRule && <Pill tone="amber" label="AI fallback" />}
+        </span>
+      ),
+    },
     { key: 'status', header: 'Status', cell: (r) => <Pill value={r.status} /> },
     {
       key: 'act',
@@ -153,7 +163,7 @@ export default function AiGovernancePage() {
               <StatTile
                 label="Avg confidence"
                 icon={Cpu}
-                tone="purple"
+                tone="ai"
                 value={s ? fmtPct(pct01(s.avgConfidence), 0) : '—'}
                 loading={statsQ.isLoading}
                 hint={s ? `${fmtNum(s.fallbackCount)} rule-based fallbacks` : undefined}

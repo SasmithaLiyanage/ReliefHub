@@ -24,6 +24,8 @@ public class AdminService : IAdminService
     private readonly IUnitOfWork _uow;
     private readonly IAiProvider? _aiProvider;
     private readonly IMapService? _mapService;
+    private readonly IAiDiagnosticsService? _aiDiagnostics;
+    private readonly IAiRuntimeConfig? _aiRuntimeConfig;
 
     public AdminService(
         IAdminRepository adminRepo,
@@ -34,7 +36,9 @@ public class AdminService : IAdminService
         IDomainEventPublisher events,
         IUnitOfWork uow,
         IAiProvider? aiProvider = null,
-        IMapService? mapService = null)
+        IMapService? mapService = null,
+        IAiDiagnosticsService? aiDiagnostics = null,
+        IAiRuntimeConfig? aiRuntimeConfig = null)
     {
         _adminRepo = adminRepo;
         _notificationRepo = notificationRepo;
@@ -45,6 +49,8 @@ public class AdminService : IAdminService
         _uow = uow;
         _aiProvider = aiProvider;
         _mapService = mapService;
+        _aiDiagnostics = aiDiagnostics;
+        _aiRuntimeConfig = aiRuntimeConfig;
     }
 
     public async Task<PagedResult<AdminAuditEventDto>> ListAuditEventsAsync(AuditFilterQuery query, CancellationToken ct = default)
@@ -108,13 +114,50 @@ public class AdminService : IAdminService
             outboxPending,
             recentFailures));
 
+        var aiSnap = _aiDiagnostics?.GetSnapshot();
+        var geminiOpts = _aiRuntimeConfig?.Options;
+        bool geminiEnabled = geminiOpts?.Enabled ?? true;
+        bool apiKeyPresent = _aiRuntimeConfig?.ApiKeyPresent ?? false;
+        string aiModel = string.IsNullOrWhiteSpace(geminiOpts?.Model) ? "gemini-3.8-flash" : geminiOpts!.Model;
+
+        string aiStatus;
+        string? aiMessage = null;
+        if (_aiProvider == null)
+        {
+            aiStatus = "degraded";
+            aiMessage = "AI provider not registered; rule fallback active.";
+        }
+        else if (!geminiEnabled)
+        {
+            aiStatus = "degraded";
+            aiMessage = $"Gemini disabled (Gemini:Enabled=false, model={aiModel}); rule fallback active.";
+        }
+        else if (_aiRuntimeConfig != null && !apiKeyPresent)
+        {
+            aiStatus = "degraded";
+            aiMessage = $"Gemini:ApiKey not set (model={aiModel}); rule fallback active.";
+        }
+        else if (aiSnap?.LastErrorUtc != null && (aiSnap.LastSuccessUtc == null || aiSnap.LastErrorUtc > aiSnap.LastSuccessUtc))
+        {
+            aiStatus = "degraded";
+            aiMessage = $"Last Gemini error ({aiModel}): {aiSnap.LastErrorMessage ?? "call failed"}; fallbacks last hour: {aiSnap.FallbackCountLastHour}/{aiSnap.CallsLastHour}.";
+        }
+        else
+        {
+            aiStatus = "operational";
+            if (aiSnap != null && aiSnap.CallsLastHour > 0)
+            {
+                aiMessage = $"Model: {aiModel} · Calls (1h): {aiSnap.CallsLastHour}, Fallbacks: {aiSnap.FallbackCountLastHour}";
+            }
+        }
+
         services.Add(new SystemServiceDto(
             "svc-ai",
-            "AI Triage & Forecast Engine",
-            _aiProvider != null ? "operational" : "degraded",
+            "AI Service (Google Gemini)",
+            aiStatus,
             now,
-            25,
-            _aiProvider != null ? null : "External LLM unconfigured; deterministic rule fallback active."));
+            aiSnap != null && aiSnap.CallsLastHour > 0 ? (int)Math.Round(aiSnap.AverageLatencyMs) : null,
+            aiMessage));
 
         services.Add(new SystemServiceDto(
             "svc-maps",

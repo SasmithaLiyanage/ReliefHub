@@ -21,6 +21,7 @@ var jwt = builder.Configuration.GetSection("Jwt").Get<JwtOptions>()
 if (jwt.Secret.Length < 32) throw new InvalidOperationException("Jwt:Secret must be at least 32 characters.");
 
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<IRealtimeNotifier, SignalRRealtimeNotifier>();
 builder.Services.AddApplication().AddInfrastructure(builder.Configuration);
 
 builder.Services.AddControllers()
