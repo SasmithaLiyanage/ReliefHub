@@ -35,6 +35,7 @@ public interface IAssistanceRequestRepository
         DateTime sinceUtc,
         CancellationToken ct = default);
     Task<Guid> GetDefaultCrisisEventIdAsync(string? district, CancellationToken ct = default);
+    Task<HouseholdProfile?> GetHouseholdByIdAsync(Guid householdId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -83,6 +84,7 @@ public interface IAiRecommendationRepository
     Task AddAsync(AiRecommendation recommendation, CancellationToken ct = default);
     Task UpdateAsync(AiRecommendation recommendation, CancellationToken ct = default);
     Task<(int Total, int Approved, int Modified, int Rejected, int Deferred, decimal AvgConfidence, int FallbackCount)> GetStatsAsync(CancellationToken ct = default);
+    Task<string?> GetRequestOutboxAiStateAsync(Guid requestId, CancellationToken ct = default);
 }
 
 /// <summary>

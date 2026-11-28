@@ -755,21 +755,26 @@ public class AssistanceRequestService : IAssistanceRequestService
         var latestRec = await _aiRepo.GetLatestByRequestIdAsync(r.Id, ct);
         if (latestRec != null)
         {
-            aiRecDto = new AiRecommendationDto(
-                latestRec.Id,
-                latestRec.RequestId ?? r.Id,
-                latestRec.SuggestedValue.ToLowerInvariant(),
-                r.PriorityScore ?? (latestRec.ConfidenceScore * 100m),
-                latestRec.ConfidenceScore * 100m,
-                new[] { latestRec.Rationale },
-                new List<ResourceMatchDto>(),
-                null,
-                null,
-                null,
-                latestRec.CreatedAtUtc,
-                $"{latestRec.ModelName} {latestRec.ModelVersion}",
-                latestRec.Status.ToString().ToLowerInvariant(),
-                latestRec.IsFallbackRule);
+            aiRecDto = AiTriageHelper.ToDto(latestRec);
+        }
+
+        // Compute AI triage lifecycle status ("analysing" | "ready" | "fallback" | "failed")
+        string aiStatus;
+        if (latestRec != null)
+        {
+            aiStatus = latestRec.IsFallbackRule ? "fallback" : "ready";
+        }
+        else
+        {
+            var outboxState = await _aiRepo.GetRequestOutboxAiStateAsync(r.Id, ct);
+            if (!string.IsNullOrWhiteSpace(outboxState))
+            {
+                aiStatus = outboxState;
+            }
+            else
+            {
+                aiStatus = (DateTime.UtcNow - r.CreatedAtUtc) < TimeSpan.FromSeconds(45) ? "analysing" : "failed";
+            }
         }
 
         // Map Human Decision
@@ -780,6 +785,7 @@ public class AssistanceRequestService : IAssistanceRequestService
             if (decision != null)
             {
                 var decider = await _userRepo.GetByIdAsync(decision.DecidedByUserId, ct);
+                decimal origScore = AiTriageHelper.ExtractUrgencyScore(latestRec);
                 humanDecisionDto = new HumanDecisionDto(
                     decision.Id,
                     r.Id,
@@ -790,8 +796,8 @@ public class AssistanceRequestService : IAssistanceRequestService
                     decision.DecidedByRole,
                     latestRec.SuggestedValue.ToLowerInvariant(),
                     decision.FinalValue ?? latestRec.SuggestedValue.ToLowerInvariant(),
-                    r.PriorityScore ?? 50m,
-                    r.PriorityScore ?? 50m,
+                    origScore,
+                    r.PriorityScore ?? origScore,
                     decision.Reason,
                     decision.DecidedAtUtc);
             }
@@ -856,6 +862,7 @@ public class AssistanceRequestService : IAssistanceRequestService
             r.ClosedAtUtc,
             r.DuplicateOfRequestId,
             r.IsFlaggedSuspicious,
-            r.SuspiciousReason);
+            r.SuspiciousReason,
+            aiStatus);
     }
 }

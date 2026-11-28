@@ -141,4 +141,7 @@ public interface IAiDecisionService
     Task<AiRecommendationDto> AnalyzeRequestRealtimeAsync(
         Guid requestId,
         CancellationToken ct = default);
+
+    Task<AiHealthDto> GetHealthAsync(
+        CancellationToken ct = default);
 }

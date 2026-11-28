@@ -65,7 +65,8 @@ public record AssistanceRequestDto(
     DateTime? ResolvedAt,
     Guid? DuplicateOfRequestId,
     bool IsFlaggedSuspicious,
-    string? SuspiciousReason);
+    string? SuspiciousReason,
+    string AiStatus = "analysing");
 
 /// <summary>
 /// Uploaded evidence file DTO.

@@ -1,7 +1,44 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+using ReliefHub.Application.Common;
 using ReliefHub.Application.Interfaces;
 
 namespace ReliefHub.Infrastructure.Services;
+
+/// <summary>
+/// Provides runtime Gemini configuration and key-presence check without exposing the secret value.
+/// </summary>
+public class AiRuntimeConfig : IAiRuntimeConfig
+{
+    private readonly IOptions<GeminiOptions> _options;
+    private readonly IConfiguration _config;
+
+    public AiRuntimeConfig(IOptions<GeminiOptions> options, IConfiguration config)
+    {
+        _options = options;
+        _config = config;
+    }
+
+    public GeminiOptions Options => _options.Value ?? new GeminiOptions();
+
+    public bool ApiKeyPresent
+    {
+        get
+        {
+            var key = Options.ApiKey;
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                key = _config["Gemini:ApiKey"] ?? _config["Ai:ApiKey"];
+            }
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                key = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+            }
+            return !string.IsNullOrWhiteSpace(key);
+        }
+    }
+}
 
 /// <summary>
 /// Thread-safe 1-hour sliding-window diagnostics tracker for Gemini AI calls.

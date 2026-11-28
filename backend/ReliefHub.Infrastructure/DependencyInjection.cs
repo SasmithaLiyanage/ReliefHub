@@ -104,16 +104,21 @@ public static class DependencyInjection
         services.AddScoped<INotificationChannel, InAppNotificationChannel>();
         services.AddScoped<INotificationChannel, PushNotificationChannel>();
 
-        // AI Provider (Strategy/Fallback) for optional multilingual translation and SitRep generation
-        services.AddHttpClient<LlmAiProvider>();
+        // AI Provider (Google Gemini primary + deterministic RuleBasedAiProvider fallback)
+        services.Configure<GeminiOptions>(config.GetSection(GeminiOptions.SectionName));
+        services.AddSingleton<IAiRuntimeConfig, AiRuntimeConfig>();
+        services.AddSingleton<IAiDiagnosticsService, AiDiagnosticsService>();
+        services.AddSingleton<GeminiCircuitBreaker>();
+        services.AddHttpClient<GeminiAiProvider>();
         services.AddSingleton<RuleBasedAiProvider>();
         services.AddScoped<IAiProvider>(sp =>
             new CompositeAiProvider(
-                sp.GetRequiredService<LlmAiProvider>(),
+                sp.GetRequiredService<GeminiAiProvider>(),
                 sp.GetRequiredService<RuleBasedAiProvider>(),
                 sp.GetService<ILogger<CompositeAiProvider>>()));
 
-        // Background workers for hourly KPI snapshots and notification outbox/retry dispatch
+        // Background workers for transactional request AI outbox, hourly KPI snapshots, and notifications
+        services.AddHostedService<OutboxBackgroundWorker>();
         services.AddHostedService<KpiSnapshotHostedService>();
         services.AddHostedService<NotificationWorkerHostedService>();
 

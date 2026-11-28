@@ -20,6 +20,8 @@ public class AiDecisionService : IAiDecisionService
     private readonly IAiProvider _aiProvider;
     private readonly IOutbox _outbox;
     private readonly IUnitOfWork _uow;
+    private readonly IAiRuntimeConfig? _runtimeConfig;
+    private readonly IAiDiagnosticsService? _diagnostics;
 
     public AiDecisionService(
         IAiRecommendationRepository aiRepo,
@@ -29,7 +31,9 @@ public class AiDecisionService : IAiDecisionService
         IAuditService auditService,
         IAiProvider aiProvider,
         IOutbox outbox,
-        IUnitOfWork uow)
+        IUnitOfWork uow,
+        IAiRuntimeConfig? runtimeConfig = null,
+        IAiDiagnosticsService? diagnostics = null)
     {
         _aiRepo = aiRepo;
         _decisionRepo = decisionRepo;
@@ -39,6 +43,8 @@ public class AiDecisionService : IAiDecisionService
         _aiProvider = aiProvider;
         _outbox = outbox;
         _uow = uow;
+        _runtimeConfig = runtimeConfig;
+        _diagnostics = diagnostics;
     }
 
     public async Task<IReadOnlyList<AiRecommendationDto>> GetRecommendationsAsync(
@@ -60,22 +66,7 @@ public class AiDecisionService : IAiDecisionService
         }
 
         var items = await _aiRepo.ListAsync(requestId, recStatus, recType, ct);
-
-        return items.Select(r => new AiRecommendationDto(
-            r.Id,
-            r.RequestId ?? Guid.Empty,
-            r.SuggestedValue.ToLowerInvariant(),
-            r.ConfidenceScore * 100m,
-            r.ConfidenceScore * 100m,
-            new[] { r.Rationale },
-            new List<ResourceMatchDto>(),
-            null,
-            null,
-            null,
-            r.CreatedAtUtc,
-            $"{r.ModelName} {r.ModelVersion}",
-            r.Status.ToString().ToLowerInvariant(),
-            r.IsFallbackRule)).ToList();
+        return items.Select(r => AiTriageHelper.ToDto(r)).ToList();
     }
 
     public async Task<AiRecommendationDto> GetRecommendationByIdAsync(Guid id, CancellationToken ct = default)
@@ -83,21 +74,7 @@ public class AiDecisionService : IAiDecisionService
         var r = await _aiRepo.GetByIdAsync(id, ct)
             ?? throw new AppException(404, "AI recommendation not found.");
 
-        return new AiRecommendationDto(
-            r.Id,
-            r.RequestId ?? Guid.Empty,
-            r.SuggestedValue.ToLowerInvariant(),
-            r.ConfidenceScore * 100m,
-            r.ConfidenceScore * 100m,
-            new[] { r.Rationale },
-            new List<ResourceMatchDto>(),
-            null,
-            null,
-            null,
-            r.CreatedAtUtc,
-            $"{r.ModelName} {r.ModelVersion}",
-            r.Status.ToString().ToLowerInvariant(),
-            r.IsFallbackRule);
+        return AiTriageHelper.ToDto(r);
     }
 
     public async Task<HumanDecisionDto> MakeDecisionAsync(
@@ -139,6 +116,8 @@ public class AiDecisionService : IAiDecisionService
             throw new AppException(403, "Critical AI decisions require Emergency Coordinator role authorization.");
         }
 
+        decimal recUrgencyScore = AiTriageHelper.ExtractUrgencyScore(recommendation);
+
         // Update recommendation status
         recommendation.Status = decisionType switch
         {
@@ -174,7 +153,7 @@ public class AiDecisionService : IAiDecisionService
                     {
                         targetRequest.Priority = recPriority;
                     }
-                    targetRequest.PriorityScore = recommendation.ConfidenceScore * 100m;
+                    targetRequest.PriorityScore = recUrgencyScore;
                     targetRequest.UpdatedAtUtc = DateTime.UtcNow;
                     await _requestRepo.UpdateAsync(targetRequest, ct);
                 }
@@ -213,7 +192,7 @@ public class AiDecisionService : IAiDecisionService
             Action = $"AiDecision:{decisionType}",
             EntityType = "AiRecommendation",
             EntityId = recommendation.Id.ToString(),
-            Details = $"Action: {decisionType}. Rec: {recommendation.SuggestedValue} (conf: {recommendation.ConfidenceScore:P0}). Final: {finalVal}. Reason: {dto.Reason}",
+            Details = $"Action: {decisionType}. Rec: {recommendation.SuggestedValue} (score: {recUrgencyScore:0}, conf: {recommendation.ConfidenceScore:P0}). Final: {finalVal}. Reason: {dto.Reason}",
             OriginalValue = recommendation.SuggestedValue,
             NewValue = finalVal,
             TimestampUtc = DateTime.UtcNow
@@ -239,8 +218,8 @@ public class AiDecisionService : IAiDecisionService
             userRole.ToString().ToLowerInvariant(),
             recommendation.SuggestedValue.ToLowerInvariant(),
             finalVal.ToLowerInvariant(),
-            recommendation.ConfidenceScore * 100m,
-            dto.FinalUrgencyScore ?? (recommendation.ConfidenceScore * 100m),
+            recUrgencyScore,
+            dto.FinalUrgencyScore ?? recUrgencyScore,
             dto.Reason,
             decision.DecidedAtUtc);
     }
@@ -300,32 +279,39 @@ public class AiDecisionService : IAiDecisionService
         var req = await _requestRepo.GetByIdAsync(requestId, ct)
             ?? throw new AppException(404, $"Assistance request {requestId} not found.");
 
-        var input = new AiTriageInput(
-            Category: req.Category.ToString().ToLowerInvariant(),
-            DeclaredUrgency: req.DeclaredPriority.ToString().ToLowerInvariant(),
-            PeopleAffected: req.PeopleAffected,
-            District: req.District ?? "Sri Lanka",
-            DescriptionCleaned: req.Description);
+        HouseholdProfile? household = null;
+        if (req.HouseholdProfileId.HasValue)
+        {
+            household = await _requestRepo.GetHouseholdByIdAsync(req.HouseholdProfileId.Value, ct);
+        }
 
+        var input = AiTriageHelper.BuildInput(req, household);
         var result = await _aiProvider.AnalyzeRequestAsync(input, ct);
 
+        var outputJson = result.RawOutputJson ?? System.Text.Json.JsonSerializer.Serialize(new
+        {
+            urgencyScore = result.PriorityScore,
+            priority = result.RecommendedPriority,
+            confidence = result.Confidence,
+            category = result.RecommendedCategory,
+            rationale = result.Rationale,
+            isLikelySpam = result.IsLikelySpam,
+            missingInformation = result.MissingInformation ?? Array.Empty<string>(),
+            isFallback = result.IsFallback,
+            fallbackReason = result.FallbackReason
+        });
+
+        var defaultModel = _runtimeConfig?.Options.Model ?? "gemini-3.8-flash";
         var rec = new AiRecommendation
         {
             Type = AiRecommendationType.Priority,
             TargetEntityType = "AssistanceRequest",
             TargetEntityId = req.Id,
             RequestId = req.Id,
-            ModelName = result.IsFallback ? "HeuristicPriorityEngine" : "Gemini-2.0-Flash",
-            ModelVersion = result.IsFallback ? "v1.0-rules" : "v2.0",
-            InputSummary = $"People: {req.PeopleAffected}, Category: {req.Category}, District: {req.District ?? "Sri Lanka"}",
-            OutputJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                result.RecommendedCategory,
-                result.RecommendedPriority,
-                result.PriorityScore,
-                result.Confidence,
-                result.IsFallback
-            }),
+            ModelName = result.ModelName ?? (result.IsFallback ? "HeuristicPriorityEngine" : defaultModel),
+            ModelVersion = result.ModelVersion ?? (result.IsFallback ? "v1.0-rules" : "gemini-v1beta"),
+            InputSummary = $"People: {input.HouseholdSize ?? input.PeopleAffected}, Category: {req.Category}, District: {req.District ?? "Unknown"}",
+            OutputJson = outputJson,
             SuggestedValue = result.RecommendedPriority,
             ConfidenceScore = result.Confidence,
             Rationale = result.Rationale,
@@ -335,32 +321,46 @@ public class AiDecisionService : IAiDecisionService
         };
 
         await _aiRepo.AddAsync(rec, ct);
+
+        if (result.IsLikelySpam && !req.IsFlaggedSuspicious)
+        {
+            req.IsFlaggedSuspicious = true;
+            req.SuspiciousReason = "Flagged by AI triage as likely spam or prompt injection attempt.";
+            req.UpdatedAtUtc = DateTime.UtcNow;
+            await _requestRepo.UpdateAsync(req, ct);
+        }
+
         await _auditRepo.AddAsync(new AuditEvent
         {
             IsAiRelated = true,
             Action = "AiTriageRealtime",
             EntityType = "AssistanceRequest",
             EntityId = req.Id.ToString(),
-            Details = $"Real-time AI triage via {rec.ModelName}: {rec.SuggestedValue} ({rec.ConfidenceScore * 100m:F0}%)",
+            Details = $"Real-time AI triage via {rec.ModelName}: {rec.SuggestedValue} (score {result.PriorityScore:0}, conf {rec.ConfidenceScore * 100m:F0}%, fallback={rec.IsFallbackRule})",
             NewValue = rec.SuggestedValue,
             TimestampUtc = DateTime.UtcNow
         }, ct);
         await _uow.SaveChangesAsync(ct);
 
-        return new AiRecommendationDto(
-            rec.Id,
-            req.Id,
-            rec.SuggestedValue.ToLowerInvariant(),
-            result.PriorityScore,
-            rec.ConfidenceScore * 100m,
-            new[] { rec.Rationale },
-            new List<ResourceMatchDto>(),
-            null,
-            null,
-            null,
-            rec.CreatedAtUtc,
-            $"{rec.ModelName} {rec.ModelVersion}",
-            rec.Status.ToString().ToLowerInvariant(),
-            rec.IsFallbackRule);
+        return AiTriageHelper.ToDto(rec, result.PriorityScore);
+    }
+
+    public Task<AiHealthDto> GetHealthAsync(CancellationToken ct = default)
+    {
+        var opts = _runtimeConfig?.Options ?? new GeminiOptions();
+        bool keyPresent = _runtimeConfig?.ApiKeyPresent ?? false;
+        string model = string.IsNullOrWhiteSpace(opts.Model) ? "gemini-3.8-flash" : opts.Model;
+        var snap = _diagnostics?.GetSnapshot();
+
+        return Task.FromResult(new AiHealthDto(
+            GeminiEnabled: opts.Enabled,
+            ApiKeyPresent: keyPresent,
+            Model: model,
+            LastSuccessUtc: snap?.LastSuccessUtc,
+            LastErrorUtc: snap?.LastErrorUtc,
+            LastErrorMessage: snap?.LastErrorMessage,
+            CallsLastHour: snap?.CallsLastHour ?? 0,
+            FallbackCountLastHour: snap?.FallbackCountLastHour ?? 0,
+            AverageLatencyMs: snap?.AverageLatencyMs ?? 0d));
     }
 }

@@ -76,3 +76,12 @@ public record AiDiagnosticsSnapshot(
     int CallsLastHour,
     int FallbackCountLastHour,
     double AverageLatencyMs);
+
+/// <summary>
+/// Runtime configuration summary for Gemini AI without exposing raw secrets to Application layer.
+/// </summary>
+public interface IAiRuntimeConfig
+{
+    ReliefHub.Application.Common.GeminiOptions Options { get; }
+    bool ApiKeyPresent { get; }
+}

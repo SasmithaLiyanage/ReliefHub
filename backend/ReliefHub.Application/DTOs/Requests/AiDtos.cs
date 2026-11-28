@@ -126,3 +126,17 @@ public record AiStatsDto(
     decimal OverrideRate,
     decimal AvgConfidence,
     int FallbackCount);
+
+/// <summary>
+/// Live diagnostics and health metrics for the Gemini AI triage integration.
+/// </summary>
+public record AiHealthDto(
+    bool GeminiEnabled,
+    bool ApiKeyPresent,
+    string Model,
+    DateTime? LastSuccessUtc,
+    DateTime? LastErrorUtc,
+    string? LastErrorMessage,
+    int CallsLastHour,
+    int FallbackCountLastHour,
+    double AverageLatencyMs);

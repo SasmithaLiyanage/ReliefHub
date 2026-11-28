@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using ReliefHub.Application.Interfaces;
 
 namespace ReliefHub.Api.Hubs;
 
@@ -32,4 +33,14 @@ public class OperationsHub : Hub
     {
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"role:{role.ToLowerInvariant()}");
     }
+}
+
+public class SignalRRealtimeNotifier : IRealtimeNotifier
+{
+    private readonly IHubContext<OperationsHub> _hubContext;
+
+    public SignalRRealtimeNotifier(IHubContext<OperationsHub> hubContext) => _hubContext = hubContext;
+
+    public Task NotifyAllAsync(string eventName, object payload, CancellationToken ct = default)
+        => _hubContext.Clients.All.SendAsync(eventName, payload, ct);
 }

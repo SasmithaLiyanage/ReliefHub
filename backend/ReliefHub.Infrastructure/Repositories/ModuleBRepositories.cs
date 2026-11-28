@@ -152,6 +152,9 @@ public class AssistanceRequestRepository : IAssistanceRequestRepository
 
         return await _db.CrisisEvents.Select(c => c.Id).FirstOrDefaultAsync(ct);
     }
+
+    public async Task<HouseholdProfile?> GetHouseholdByIdAsync(Guid householdId, CancellationToken ct = default)
+        => await _db.HouseholdProfiles.AsNoTracking().FirstOrDefaultAsync(h => h.Id == householdId, ct);
 }
 
 /// <summary>
@@ -237,9 +240,23 @@ public class AiRecommendationRepository : IAiRecommendationRepository
 
     public async Task<AiRecommendation?> GetLatestByRequestIdAsync(Guid requestId, CancellationToken ct = default)
         => await _db.AiRecommendations
-            .Where(x => x.RequestId == requestId)
+            .Where(x => x.RequestId == requestId && x.Type == AiRecommendationType.Priority)
             .OrderByDescending(x => x.CreatedAtUtc)
             .FirstOrDefaultAsync(ct);
+
+    public async Task<string?> GetRequestOutboxAiStateAsync(Guid requestId, CancellationToken ct = default)
+    {
+        var idStr = requestId.ToString();
+        var msg = await _db.OutboxMessages
+            .AsNoTracking()
+            .Where(m => m.Type == "RequestSubmitted" && m.PayloadJson.Contains(idStr))
+            .OrderByDescending(m => m.OccurredAtUtc)
+            .FirstOrDefaultAsync(ct);
+
+        if (msg == null) return null;
+        if (msg.ProcessedAtUtc == null) return msg.AttemptCount >= 5 && !string.IsNullOrWhiteSpace(msg.LastError) ? "failed" : "analysing";
+        return !string.IsNullOrWhiteSpace(msg.LastError) ? "failed" : null;
+    }
 
     public async Task<List<AiRecommendation>> ListAsync(
         Guid? requestId,
