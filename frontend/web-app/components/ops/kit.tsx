@@ -525,6 +525,7 @@ export function FormDialog({
   onSubmit,
   children,
   wide,
+  extraWide,
   destructive,
 }: {
   open: boolean;
@@ -536,11 +537,12 @@ export function FormDialog({
   onSubmit: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  extraWide?: boolean;
   destructive?: boolean;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn('max-h-[88vh] overflow-hidden p-0 gap-0', wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')}>
+      <DialogContent className={cn('max-h-[90vh] overflow-hidden p-0 gap-0', extraWide ? 'sm:max-w-3xl' : wide ? 'sm:max-w-2xl' : 'sm:max-w-lg')}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
