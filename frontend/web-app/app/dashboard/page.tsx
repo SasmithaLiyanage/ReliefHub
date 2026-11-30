@@ -11,8 +11,23 @@ import { AppShell } from '@/components/layout/app-shell';
 import { useAuth } from '@/lib/auth';
 import { allows } from '@/lib/ops/permissions';
 import { ai, analytics, crisis, logistics, requests as requestsApi, shelters as shelterApi } from '@/lib/ops/api';
+import dynamic from 'next/dynamic';
 import { useCrisisScope } from '@/components/ops/crisis-scope';
-import { CrisisMap } from '@/components/map/crisis-map';
+
+const CrisisMap = dynamic(
+  () => import('@/components/map/crisis-map').then((m) => ({ default: m.CrisisMap })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center rounded-xl border border-border bg-[#0b1220] text-slate-400">
+        <div className="flex flex-col items-center gap-2">
+          <div className="size-8 rounded-full border-4 border-red-500 border-t-transparent animate-spin" />
+          <span className="text-xs">Loading Command Center map…</span>
+        </div>
+      </div>
+    ),
+  }
+);
 import { CrisisControlPanel } from '@/components/dashboard/crisis-control-panel';
 import { ContextPanel } from '@/components/dashboard/context-panel';
 import { OPEN_STATUSES, RequestDetailSheet } from '@/components/ops/request-detail';
