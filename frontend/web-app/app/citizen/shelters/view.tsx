@@ -2,13 +2,30 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
-import { Accessibility, Home, MapPin, Phone, Search, SearchX, User, Users } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { useQuery } from '@tanstack/react-query';
+import { Accessibility, Home, LayoutGrid, Map as MapIcon, MapPin, Phone, Search, SearchX, User, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { EASE_OUT } from '@/components/landing/config';
 import { SRI_LANKA_DISTRICTS } from '@/lib/geo/sri-lanka';
-import type { Shelter } from '@/lib/api/user-portal';
+import { getActiveCrises, type Shelter } from '@/lib/api/user-portal';
 import { useShelters } from '@/components/user-portal/queries';
 import { SHELTER_STATUS } from '@/components/user-portal/status';
+
+const CitizenMap = dynamic(
+  () => import('@/components/map/citizen-map').then((m) => ({ default: m.CitizenMap })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[440px] w-full items-center justify-center rounded-2xl border border-[var(--border-brand)] bg-white">
+        <div className="flex flex-col items-center gap-2 text-xs text-[var(--muted-text)]">
+          <div className="size-8 rounded-full border-4 border-[var(--brand-orange)] border-t-transparent animate-spin" />
+          <span>Loading interactive shelter & disaster map…</span>
+        </div>
+      </div>
+    ),
+  }
+);
 import {
   EmptyState,
   ErrorState,
@@ -115,7 +132,10 @@ function ShelterCard({ s, index }: { s: Shelter; index: number }) {
 export default function SheltersView() {
   const [district, setDistrict] = useState('');
   const [query, setQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'both' | 'map' | 'list'>('both');
   const shelters = useShelters(district || undefined);
+  const crises = useQuery({ queryKey: ['active-crises'], queryFn: getActiveCrises });
+
   const q = query.trim().toLowerCase();
   const rows = (shelters.data ?? [])
     .filter((s) => !q || [s.name, s.location?.address, s.location?.district].join(' ').toLowerCase().includes(q))
@@ -129,7 +149,7 @@ export default function SheltersView() {
       <PageHeader
         eyebrow="Safety"
         title="Find Shelters"
-        description="Open emergency shelters and how many spaces they have right now."
+        description="Open emergency shelters, live occupancy, distance from your location, and active disaster zones."
       />
 
       <motion.div variants={fadeUp} className="mb-6 flex flex-col gap-3 sm:flex-row">
@@ -166,32 +186,73 @@ export default function SheltersView() {
             className="h-11 w-full rounded-xl border border-[var(--border-brand)] bg-white pl-10 pr-3 text-sm text-[var(--navy)] outline-none transition focus:border-[var(--brand-orange)] focus:ring-4 focus:ring-[var(--brand-orange)]/12"
           />
         </div>
+
+        {/* View Mode Toggle */}
+        <div className="flex items-center gap-1 rounded-xl border border-[var(--border-brand)] bg-white p-1">
+          <button
+            type="button"
+            onClick={() => setViewMode(viewMode === 'map' ? 'both' : 'map')}
+            className={cn(
+              'flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors',
+              viewMode === 'map' ? 'bg-[var(--navy)] text-white' : 'text-[var(--navy)] hover:bg-[var(--surface)]'
+            )}
+          >
+            <MapIcon className="size-3.5" /> Map View
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode(viewMode === 'list' ? 'both' : 'list')}
+            className={cn(
+              'flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors',
+              viewMode === 'list' ? 'bg-[var(--navy)] text-white' : 'text-[var(--navy)] hover:bg-[var(--surface)]'
+            )}
+          >
+            <LayoutGrid className="size-3.5" /> List View
+          </button>
+        </div>
       </motion.div>
 
-      {shelters.isLoading ? (
-        <div className="rounded-2xl border border-[var(--border-brand)] bg-white p-5">
-          <SkeletonRows rows={3} />
-        </div>
-      ) : shelters.isError ? (
-        <div className="rounded-2xl border border-[var(--border-brand)] bg-white">
-          <ErrorState error={shelters.error} onRetry={() => shelters.refetch()} />
-        </div>
-      ) : rows.length ? (
-        <motion.ul layout className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <AnimatePresence initial={false}>
-            {rows.map((s, i) => (
-              <ShelterCard key={s.id} s={s} index={i} />
-            ))}
-          </AnimatePresence>
-        </motion.ul>
-      ) : (
-        <div className="rounded-2xl border border-[var(--border-brand)] bg-white">
-          <EmptyState
-            icon={SearchX}
-            title={district ? `No open shelters listed in ${district}` : 'No shelters found'}
-            description="Try another district, or call the disaster hotline for the nearest safe location."
+      {/* Interactive Citizen Map */}
+      {viewMode !== 'list' && (
+        <motion.div variants={fadeUp} className="mb-6">
+          <CitizenMap
+            shelters={rows}
+            crises={crises.data ?? []}
+            initialDistrict={district}
+            height={viewMode === 'map' ? '580px' : '440px'}
           />
-        </div>
+        </motion.div>
+      )}
+
+      {/* Shelter Cards List */}
+      {viewMode !== 'map' && (
+        <>
+          {shelters.isLoading ? (
+            <div className="rounded-2xl border border-[var(--border-brand)] bg-white p-5">
+              <SkeletonRows rows={3} />
+            </div>
+          ) : shelters.isError ? (
+            <div className="rounded-2xl border border-[var(--border-brand)] bg-white">
+              <ErrorState error={shelters.error} onRetry={() => shelters.refetch()} />
+            </div>
+          ) : rows.length ? (
+            <motion.ul layout className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <AnimatePresence initial={false}>
+                {rows.map((s, i) => (
+                  <ShelterCard key={s.id} s={s} index={i} />
+                ))}
+              </AnimatePresence>
+            </motion.ul>
+          ) : (
+            <div className="rounded-2xl border border-[var(--border-brand)] bg-white">
+              <EmptyState
+                icon={SearchX}
+                title={district ? `No open shelters listed in ${district}` : 'No shelters found'}
+                description="Try another district, or call the disaster hotline for the nearest safe location."
+              />
+            </div>
+          )}
+        </>
       )}
     </Page>
   );

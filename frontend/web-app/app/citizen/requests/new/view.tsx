@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
-import { useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowLeft,
@@ -16,18 +16,27 @@ import {
   Minus,
   Plus,
   Send,
+  ShieldAlert,
+  Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DISASTER_HOTLINE, EASE_OUT } from '@/components/landing/config';
 import {
   ApiError,
   createRequest,
+  getActiveCrises,
   REQUEST_CATEGORIES,
+  type ActiveCrisisSummary,
   type AssistanceRequest,
   type RequestCategory,
   type RequestPriority,
 } from '@/lib/api/user-portal';
-import { findDistrict, SRI_LANKA_DISTRICTS } from '@/lib/geo/sri-lanka';
+import {
+  calculateDistanceKm,
+  findClosestDistrict,
+  findDistrict,
+  SRI_LANKA_DISTRICTS,
+} from '@/lib/geo/sri-lanka';
 import { qk } from '@/components/user-portal/queries';
 import { CATEGORY, PRIORITY } from '@/components/user-portal/status';
 import { btn, ButtonLink, fadeUp, Page, PageHeader } from '@/components/user-portal/ui';
@@ -54,6 +63,7 @@ type Form = {
   district: string;
   address: string;
   coords: { lat: number; lng: number } | null;
+  crisisEventId: string;
 };
 
 type Errors = Partial<Record<'category' | 'description' | 'title' | 'district' | 'form', string>>;
@@ -208,17 +218,76 @@ export default function NewRequestView() {
     district: '',
     address: '',
     coords: null,
+    crisisEventId: 'auto',
   });
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
     setF((p) => ({ ...p, [k]: v }));
     setErrors((e) => ({ ...e, [k]: undefined, form: undefined }));
   };
 
+  const crisesQ = useQuery({
+    queryKey: ['active-crises'],
+    queryFn: getActiveCrises,
+    staleTime: 60_000,
+  });
+  const activeCrises = crisesQ.data ?? [];
+
+  // Determine effective coordinates for proximity calculation
+  const effectiveCoords = useMemo(() => {
+    if (f.coords) return f.coords;
+    if (f.district) {
+      const d = findDistrict(f.district);
+      if (d) return { lat: d.lat, lng: d.lng };
+    }
+    return null;
+  }, [f.coords, f.district]);
+
+  // Find matching crisis based on operational area radius and/or district
+  const detectedCrisis = useMemo(() => {
+    if (!activeCrises.length) return null;
+
+    if (effectiveCoords) {
+      for (const c of activeCrises) {
+        const cLat = c.operationalArea?.center?.lat ?? c.location?.lat;
+        const cLng = c.operationalArea?.center?.lng ?? c.location?.lng;
+        const radius = c.operationalArea?.radiusKm ?? 35;
+        if (cLat != null && cLng != null) {
+          const dist = calculateDistanceKm(effectiveCoords.lat, effectiveCoords.lng, cLat, cLng);
+          if (dist <= radius) {
+            return { crisis: c, distanceKm: dist, matchType: 'radius' as const };
+          }
+        }
+      }
+    }
+
+    if (f.district) {
+      const distMatch = activeCrises.find(
+        (c) => c.location?.district?.trim().toLowerCase() === f.district.trim().toLowerCase(),
+      );
+      if (distMatch) {
+        return { crisis: distMatch, distanceKm: null, matchType: 'district' as const };
+      }
+    }
+
+    if (activeCrises.length === 1) {
+      return { crisis: activeCrises[0], distanceKm: null, matchType: 'national' as const };
+    }
+
+    return null;
+  }, [activeCrises, effectiveCoords, f.district]);
+
   const mutation = useMutation({
     mutationFn: () => {
       // Same key for retries of this submission → backend returns the original instead of a duplicate.
       idemKey.current ??= newKey();
       const d = findDistrict(f.district)!;
+      const targetCrisisId =
+        f.crisisEventId === 'auto'
+          ? detectedCrisis?.crisis.id
+          : f.crisisEventId === 'none'
+            ? undefined
+            : f.crisisEventId;
+
       return createRequest(
         {
           category: f.category!,
@@ -227,6 +296,7 @@ export default function NewRequestView() {
           description: f.description.trim(),
           householdSize: f.householdSize,
           specialNeeds: f.specialNeeds.length ? f.specialNeeds : undefined,
+          crisisEventId: targetCrisisId,
           location: {
             lat: f.coords?.lat ?? d.lat,
             lng: f.coords?.lng ?? d.lng,
@@ -273,7 +343,16 @@ export default function NewRequestView() {
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        set('coords', { lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6) });
+        const lat = +pos.coords.latitude.toFixed(6);
+        const lng = +pos.coords.longitude.toFixed(6);
+        set('coords', { lat, lng });
+
+        // Auto-detect closest district if district is empty
+        const closest = findClosestDistrict(lat, lng);
+        if (closest && (!f.district || f.district === '')) {
+          set('district', closest.name);
+        }
+
         setLocating(false);
       },
       () => {
@@ -606,6 +685,67 @@ export default function NewRequestView() {
                     </button>
                   </div>
 
+                  {/* Crisis Event / Disaster Auto-Assignment & Selector */}
+                  <div className="rounded-2xl border border-[var(--border-brand)] bg-[var(--surface)] p-4 sm:p-5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="grid size-9 place-items-center rounded-xl brand-gradient text-white shadow-sm">
+                        <ShieldAlert className="size-4.5" />
+                      </span>
+                      <div>
+                        <h3 className="font-heading text-sm font-semibold text-[var(--navy)]">Disaster / Crisis Event</h3>
+                        <p className="text-xs text-[var(--muted-text)]">
+                          Connects your request directly to registered relief operations in your area.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Auto-detected badge */}
+                    {detectedCrisis && f.crisisEventId === 'auto' && (
+                      <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.08] p-3 text-xs text-emerald-950 sm:items-center">
+                        <Sparkles className="size-4 shrink-0 text-emerald-600" />
+                        <div className="flex-1">
+                          <span className="font-semibold text-emerald-900">
+                            Auto-matched: {detectedCrisis.crisis.name}
+                          </span>
+                          <span className="ml-1 text-emerald-800/80">
+                            {detectedCrisis.matchType === 'radius'
+                              ? `(${detectedCrisis.distanceKm} km from epicenter • within active operational zone)`
+                              : detectedCrisis.matchType === 'district'
+                                ? `(${f.district} district disaster response)`
+                                : '(National relief operation)'}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-3.5">
+                      <label htmlFor="req-crisis" className="block text-xs font-medium text-[var(--navy)]">
+                        Select Disaster Event
+                      </label>
+                      <div className="relative mt-1.5">
+                        <select
+                          id="req-crisis"
+                          value={f.crisisEventId}
+                          onChange={(e) => set('crisisEventId', e.target.value)}
+                          className={cn(fieldCls, 'h-11 appearance-none pr-8 text-sm')}
+                        >
+                          <option value="auto">
+                            ✨ Auto-detect from my location {detectedCrisis ? `(Matched: ${detectedCrisis.crisis.name})` : '(Recommended)'}
+                          </option>
+                          {activeCrises.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} {c.location?.district ? `(${c.location.district})` : `(${c.type})`} — {c.severity.toUpperCase()}
+                            </option>
+                          ))}
+                          <option value="none">Not related to a registered disaster (General Assistance)</option>
+                        </select>
+                      </div>
+                      <p className="mt-2 text-[11px] text-[var(--muted-text)]">
+                        Requesting help for family or neighbors in another location? Choose their disaster from the dropdown.
+                      </p>
+                    </div>
+                  </div>
+
                   {/* Review */}
                   <div className="rounded-2xl bg-[var(--navy)] p-5 text-white">
                     <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/50">Review</p>
@@ -627,6 +767,18 @@ export default function NewRequestView() {
                       <div className="flex justify-between gap-3 sm:block">
                         <dt className="text-white/55">District</dt>
                         <dd className="font-medium">{f.district || '—'}</dd>
+                      </div>
+                      <div className="flex justify-between gap-3 sm:block sm:col-span-2">
+                        <dt className="text-white/55">Disaster / Crisis</dt>
+                        <dd className="font-medium">
+                          {f.crisisEventId === 'none'
+                            ? 'General Assistance (No disaster link)'
+                            : f.crisisEventId === 'auto'
+                              ? detectedCrisis
+                                ? `${detectedCrisis.crisis.name} (Auto-matched)`
+                                : 'Auto-assigning…'
+                              : activeCrises.find((c) => c.id === f.crisisEventId)?.name || 'Custom event'}
+                        </dd>
                       </div>
                     </dl>
                   </div>

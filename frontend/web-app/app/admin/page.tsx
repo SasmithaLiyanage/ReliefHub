@@ -6,13 +6,26 @@
 
 import * as React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, AlertOctagon, FileSearch, Flame, KeyRound, Plus, RefreshCw, Server, Settings, ShieldCheck, UserPlus, Users } from 'lucide-react';
+import { Activity, AlertOctagon, FileSearch, Flame, KeyRound, MapPin, Plus, RefreshCw, Server, Settings, ShieldCheck, UserPlus, Users } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
 import { ROLE_CONFIGS } from '@/lib/auth/roles';
 import { allows } from '@/lib/ops/permissions';
 import { admin, ai, crisis, partners } from '@/lib/ops/api';
+import { findDistrict, SRI_LANKA_DISTRICTS } from '@/lib/geo/sri-lanka';
+import dynamic from 'next/dynamic';
+const LocationPickerMap = dynamic(
+  () => import('@/components/map/location-picker-map').then((m) => ({ default: m.LocationPickerMap })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[420px] rounded-xl border border-border bg-muted/40 animate-pulse flex items-center justify-center">
+        <span className="text-xs text-muted-foreground">Loading map…</span>
+      </div>
+    ),
+  }
+);
 import type { AdminAuditEvent, CrisisEvent, CrisisStatus, CrisisType, Severity, UserAccount } from '@/lib/ops/types';
 import type { UserRole } from '@/types';
 import {
@@ -344,6 +357,22 @@ function CrisisDialog({ c, onClose }: { c: CrisisEvent | null; onClose: () => vo
     affected: String(c?.affectedPopulation ?? 0),
     startDate: c?.startDate ? c.startDate.slice(0, 10) : '',
   });
+
+  const onDistrictSelect = (val: string) => {
+    const d = findDistrict(val);
+    if (d) {
+      setF((prev) => ({
+        ...prev,
+        district: d.name,
+        province: d.province,
+        lat: String(d.lat),
+        lng: String(d.lng),
+      }));
+    } else {
+      setF((prev) => ({ ...prev, district: val }));
+    }
+  };
+
   const hasGeo = f.lat !== '' && f.lng !== '';
   const location = hasGeo ? { lat: Number(f.lat), lng: Number(f.lng), address: f.address.trim() || undefined, district: f.district.trim() || undefined, province: f.province.trim() || undefined } : undefined;
   const m = useOpsMutation(
@@ -363,10 +392,10 @@ function CrisisDialog({ c, onClose }: { c: CrisisEvent | null; onClose: () => vo
     { success: c ? 'Crisis event updated' : 'Crisis event created', onSuccess: onClose },
   );
   return (
-    <FormDialog open wide onOpenChange={(o) => !o && onClose()} title={c ? `Edit ${c.name}` : 'New crisis event'} pending={m.isPending} onSubmit={() => m.mutate(undefined)}>
-      <div className="grid gap-3 sm:grid-cols-3">
+    <FormDialog open wide extraWide onOpenChange={(o) => !o && onClose()} title={c ? `Edit ${c.name}` : 'New crisis event'} pending={m.isPending} onSubmit={() => m.mutate(undefined)}>
+      <div className="grid gap-3.5 sm:grid-cols-3">
         <Field label="Name *" htmlFor="ce-name" className="sm:col-span-3">
-          <TextInput id="ce-name" required maxLength={200} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <TextInput id="ce-name" required maxLength={200} placeholder="e.g. Kelani River Basin Floods" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </Field>
         <Field label="Type" htmlFor="ce-type">
           <NativeSelect id="ce-type" className="w-full" value={f.type} onChange={(v) => setF({ ...f, type: v as CrisisType })} options={opts(CRISIS_TYPES)} />
@@ -384,16 +413,62 @@ function CrisisDialog({ c, onClose }: { c: CrisisEvent | null; onClose: () => vo
           </Field>
         )}
         <Field label="Description" htmlFor="ce-desc" className="sm:col-span-3">
-          <TextArea id="ce-desc" maxLength={4000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+          <TextArea id="ce-desc" maxLength={4000} placeholder="Describe the disaster scope and emergency conditions…" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
         </Field>
-        <Field label="Location / address" htmlFor="ce-addr">
-          <TextInput id="ce-addr" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
-        </Field>
+
+        {/* Interactive Sri Lanka Map Location Picker */}
+        <div className="sm:col-span-3">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <MapPin className="size-3.5 text-amber-500" />
+              Pin Disaster Location on Sri Lanka Map
+            </span>
+            {f.lat && f.lng ? (
+              <span className="text-[11px] font-medium text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                ✓ Auto-pinned: {f.district || 'Selected'} ({Number(f.lat).toFixed(4)}, {Number(f.lng).toFixed(4)})
+              </span>
+            ) : (
+              <span className="text-[11px] text-muted-foreground">
+                Click map to auto-fill coordinates
+              </span>
+            )}
+          </div>
+          <LocationPickerMap
+            lat={f.lat ? Number(f.lat) : null}
+            lng={f.lng ? Number(f.lng) : null}
+            radiusKm={Number(f.radiusKm) || 25}
+            onSelect={({ lat, lng, district, province }) => {
+              setF((prev) => ({
+                ...prev,
+                lat: String(lat),
+                lng: String(lng),
+                district: district,
+                province: province,
+              }));
+            }}
+          />
+        </div>
+
         <Field label="District" htmlFor="ce-dist">
-          <TextInput id="ce-dist" value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} />
+          <select
+            id="ce-dist"
+            value={f.district}
+            onChange={(e) => onDistrictSelect(e.target.value)}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+          >
+            <option value="">Select district (auto-fills coords)…</option>
+            {SRI_LANKA_DISTRICTS.map((d) => (
+              <option key={d.name} value={d.name}>
+                {d.name} ({d.province} Province)
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Province" htmlFor="ce-prov">
           <TextInput id="ce-prov" value={f.province} onChange={(e) => setF({ ...f, province: e.target.value })} />
+        </Field>
+        <Field label="Location / address" htmlFor="ce-addr">
+          <TextInput id="ce-addr" placeholder="House, street, village or landmark" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
         </Field>
         <Field label="Centre latitude" htmlFor="ce-lat">
           <TextInput id="ce-lat" type="number" step="any" min={-90} max={90} value={f.lat} onChange={(e) => setF({ ...f, lat: e.target.value })} />
@@ -401,15 +476,33 @@ function CrisisDialog({ c, onClose }: { c: CrisisEvent | null; onClose: () => vo
         <Field label="Centre longitude" htmlFor="ce-lng">
           <TextInput id="ce-lng" type="number" step="any" min={-180} max={180} value={f.lng} onChange={(e) => setF({ ...f, lng: e.target.value })} />
         </Field>
-        {!c ? (
-          <Field label="Operational radius (km)" htmlFor="ce-radius">
-            <TextInput id="ce-radius" type="number" min={1} value={f.radiusKm} onChange={(e) => setF({ ...f, radiusKm: e.target.value })} />
-          </Field>
-        ) : (
-          <div />
-        )}
         <Field label="Affected population" htmlFor="ce-pop">
           <TextInput id="ce-pop" type="number" min={0} value={f.affected} onChange={(e) => setF({ ...f, affected: e.target.value })} />
+        </Field>
+        <Field label="Operational coverage radius (km)" htmlFor="ce-radius" className="sm:col-span-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <TextInput id="ce-radius" type="number" min={1} max={500} value={f.radiusKm} onChange={(e) => setF({ ...f, radiusKm: e.target.value })} className="w-28" />
+            <div className="flex gap-1.5 text-xs">
+              {[10, 25, 50, 100].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setF({ ...f, radiusKm: String(r) })}
+                  className={cn(
+                    'rounded-md border px-2.5 py-1 text-xs transition-colors',
+                    f.radiusKm === String(r)
+                      ? 'border-primary bg-primary text-primary-foreground font-semibold'
+                      : 'border-border bg-background hover:bg-muted text-muted-foreground',
+                  )}
+                >
+                  {r} km
+                </button>
+              ))}
+            </div>
+            <span className="text-xs text-muted-foreground">
+              (Live coverage circle dynamically updates on map above)
+            </span>
+          </div>
         </Field>
       </div>
     </FormDialog>

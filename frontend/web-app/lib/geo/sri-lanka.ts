@@ -38,3 +38,33 @@ export const SRI_LANKA_DISTRICTS: District[] = [
 ];
 
 export const findDistrict = (name?: string | null) => SRI_LANKA_DISTRICTS.find((d) => d.name === name);
+
+/** Earth radius in kilometers */
+const EARTH_RADIUS_KM = 6371;
+
+/** Computes the great-circle distance between two coordinates in kilometers using the Haversine formula. */
+export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return +(EARTH_RADIUS_KM * c).toFixed(2);
+}
+
+/** Finds the geographically closest Sri Lankan district given latitude and longitude. */
+export function findClosestDistrict(lat: number, lng: number): District {
+  let closest = SRI_LANKA_DISTRICTS[0];
+  let minDistance = Infinity;
+  for (const d of SRI_LANKA_DISTRICTS) {
+    const dist = calculateDistanceKm(lat, lng, d.lat, d.lng);
+    if (dist < minDistance) {
+      minDistance = dist;
+      closest = d;
+    }
+  }
+  return closest;
+}
+

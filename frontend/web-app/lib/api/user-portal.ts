@@ -433,3 +433,38 @@ export const getShelters = (params: { district?: string; search?: string } = {})
   const qs = q.toString();
   return apiFetch<Shelter[]>(`/shelters${qs ? `?${qs}` : ''}`, { auth: false });
 };
+
+/* ─── Active Crises ──────────────────────────────────────────────────────── */
+
+export interface ActiveCrisisSummary {
+  id: string;
+  name: string;
+  type: string;
+  severity: string;
+  status: string;
+  description?: string;
+  location?: {
+    lat?: number;
+    lng?: number;
+    district?: string;
+    province?: string;
+    address?: string;
+  };
+  operationalArea?: {
+    type?: string;
+    center?: { lat: number; lng: number };
+    radiusKm?: number;
+  };
+  isActive: boolean;
+}
+
+/** Fetches active crisis events for smart matching and citizen selection. */
+export async function getActiveCrises(): Promise<ActiveCrisisSummary[]> {
+  try {
+    const list = await apiFetch<ActiveCrisisSummary[]>('/crisis-events?active=true');
+    return Array.isArray(list) ? list.filter((c) => c.isActive || (c.status ?? '').toLowerCase() === 'active') : [];
+  } catch {
+    return [];
+  }
+}
+

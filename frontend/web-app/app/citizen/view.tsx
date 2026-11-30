@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { useQuery } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -11,14 +13,33 @@ import {
   HandHeart,
   LifeBuoy,
   ListChecks,
+  MapPin,
+  Radar,
+  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { VolunteerAvailabilityCard } from '@/components/user-portal/availability-card';
 import { useAuth } from '@/lib/auth';
 import { HERO_MEDIA } from '@/components/landing/config';
-import { useMyRequests, useMyTasks, useProfile, useRealSession, useVolunteerProfile } from '@/components/user-portal/queries';
+import { getActiveCrises } from '@/lib/api/user-portal';
+import { useMyRequests, useMyTasks, useProfile, useRealSession, useShelters, useVolunteerProfile } from '@/components/user-portal/queries';
 import { ActivityFeed, buildActivity, RequestRow, RequestTracker } from '@/components/user-portal/requests';
+
+const CitizenMap = dynamic(
+  () => import('@/components/map/citizen-map').then((m) => ({ default: m.CitizenMap })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[420px] w-full items-center justify-center rounded-2xl border border-[var(--border-brand)] bg-white">
+        <div className="flex flex-col items-center gap-2 text-xs text-[var(--muted-text)]">
+          <div className="size-8 rounded-full border-4 border-[var(--brand-orange)] border-t-transparent animate-spin" />
+          <span>Loading relief & safety radar…</span>
+        </div>
+      </div>
+    ),
+  }
+);
 import {
   isActiveRequest,
   isResolvedRequest,
@@ -117,6 +138,8 @@ export default function OverviewView() {
   const requests = useMyRequests(realSession);
   const volunteer = useVolunteerProfile(realSession);
   const tasks = useMyTasks(realSession);
+  const sheltersQuery = useShelters();
+  const crisesQuery = useQuery({ queryKey: ['active-crises'], queryFn: getActiveCrises });
 
   const first = (profile.data?.fullName ?? user?.name)?.split(' ')[0];
   const rows = requests.data ?? [];
@@ -191,6 +214,36 @@ export default function OverviewView() {
       </div>
 
       <VolunteerAvailabilityCard className="mb-8" />
+
+      {/* Live Safety, Disasters & Shelters Radar */}
+      <motion.section variants={fadeUp} className="mb-8" aria-label="Disaster & Shelter Map">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 items-center justify-center rounded-xl bg-[var(--brand-orange)]/15 text-[var(--brand-orange)]">
+              <Radar className="size-4.5" />
+            </span>
+            <div>
+              <h2 className="font-heading text-lg font-bold text-[var(--navy)]">
+                Live Relief & Safety Radar
+              </h2>
+              <p className="text-xs text-[var(--muted-text)]">
+                Real-time disaster zones, nearby safe shelters, and live GPS safety distance.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/citizen/shelters"
+            className="text-xs font-semibold text-[var(--navy)] hover:text-[var(--brand-orange)] transition-colors"
+          >
+            Find all shelters →
+          </Link>
+        </div>
+        <CitizenMap
+          shelters={sheltersQuery.data ?? []}
+          crises={crisesQuery.data ?? []}
+          height="430px"
+        />
+      </motion.section>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">

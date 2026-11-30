@@ -4,8 +4,9 @@
 // GET/POST/PUT /api/shelters, /{id}/facilities, /{id}/allocations, /{id}/check-in, /{id}/check-out.
 
 import * as React from 'react';
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
-import { Accessibility, BedDouble, DoorOpen, Home, LogIn, LogOut, Phone, Plus, Trash2, Users } from 'lucide-react';
+import { Accessibility, BedDouble, DoorOpen, Home, LogIn, LogOut, MapPin, Phone, Plus, Trash2, Users } from 'lucide-react';
 import { AppShell } from '@/components/layout/app-shell';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/lib/auth';
@@ -14,6 +15,19 @@ import { partners, requests, shelters as api, type ShelterInput } from '@/lib/op
 import type { FacilityType, Shelter, ShelterAllocation, ShelterStatus } from '@/lib/ops/types';
 import { useCrisisScope } from '@/components/ops/crisis-scope';
 import { OPEN_STATUSES } from '@/components/ops/request-detail';
+import { findDistrict, SRI_LANKA_DISTRICTS } from '@/lib/geo/sri-lanka';
+
+const LocationPickerMap = dynamic(
+  () => import('@/components/map/location-picker-map').then((m) => ({ default: m.LocationPickerMap })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[380px] w-full items-center justify-center rounded-xl border border-border bg-muted/40 animate-pulse">
+        <span className="text-xs text-muted-foreground">Loading location picker map…</span>
+      </div>
+    ),
+  }
+);
 import {
   DataState,
   DetailSheet,
@@ -350,6 +364,22 @@ function ShelterDialog({ shelter: s, crisisId, onClose }: { shelter: Shelter | n
     contactPerson: s?.contactPerson ?? '',
     contactPhone: s?.contactPhone ?? '',
   });
+
+  const onDistrictSelect = (val: string) => {
+    const d = findDistrict(val);
+    if (d) {
+      setF((prev) => ({
+        ...prev,
+        district: d.name,
+        province: d.province,
+        latitude: String(d.lat),
+        longitude: String(d.lng),
+      }));
+    } else {
+      setF((prev) => ({ ...prev, district: val }));
+    }
+  };
+
   const body: Omit<ShelterInput, 'organisationId'> = {
     name: f.name.trim(),
     crisisEventId: s?.crisisEventId ?? (crisisId || undefined),
@@ -369,7 +399,7 @@ function ShelterDialog({ shelter: s, crisisId, onClose }: { shelter: Shelter | n
     onSuccess: onClose,
   });
   return (
-    <FormDialog open wide onOpenChange={(o) => !o && onClose()} title={s ? `Edit ${s.name}` : 'Register shelter'} pending={m.isPending} onSubmit={() => m.mutate(undefined)}>
+    <FormDialog open wide extraWide onOpenChange={(o) => !o && onClose()} title={s ? `Edit ${s.name}` : 'Register shelter'} pending={m.isPending} onSubmit={() => m.mutate(undefined)}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Name *" htmlFor="sh-name">
           <TextInput id="sh-name" required maxLength={200} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
@@ -383,14 +413,59 @@ function ShelterDialog({ shelter: s, crisisId, onClose }: { shelter: Shelter | n
             <NativeSelect id="sh-status" className="w-full" value={f.status} onChange={(v) => setF({ ...f, status: v as ShelterStatus })} options={opts(STATUSES)} />
           </Field>
         )}
-        <Field label="Address *" htmlFor="sh-addr" className="sm:col-span-2">
-          <TextInput id="sh-addr" required value={f.addressText} onChange={(e) => setF({ ...f, addressText: e.target.value })} />
-        </Field>
+
+        {/* Interactive Sri Lanka Map Location Picker */}
+        <div className="sm:col-span-2">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <MapPin className="size-3.5 text-amber-500" />
+              Pin Exact Shelter Location on Map
+            </span>
+            {f.latitude && f.longitude ? (
+              <span className="text-[11px] font-medium text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
+                ✓ Location pinned: {f.district || 'Selected'} ({Number(f.latitude).toFixed(4)}, {Number(f.longitude).toFixed(4)})
+              </span>
+            ) : (
+              <span className="text-[11px] text-muted-foreground">
+                Click map to auto-fill coordinates & district
+              </span>
+            )}
+          </div>
+          <LocationPickerMap
+            lat={f.latitude ? Number(f.latitude) : null}
+            lng={f.longitude ? Number(f.longitude) : null}
+            onSelect={({ lat, lng, district, province }) => {
+              setF((prev) => ({
+                ...prev,
+                latitude: String(lat),
+                longitude: String(lng),
+                district: district || prev.district,
+                province: province || prev.province,
+              }));
+            }}
+          />
+        </div>
+
         <Field label="District" htmlFor="sh-dist">
-          <TextInput id="sh-dist" value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} />
+          <select
+            id="sh-dist"
+            value={f.district}
+            onChange={(e) => onDistrictSelect(e.target.value)}
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+          >
+            <option value="">Select district (auto-fills coords)…</option>
+            {SRI_LANKA_DISTRICTS.map((d) => (
+              <option key={d.name} value={d.name}>
+                {d.name} ({d.province} Province)
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Province" htmlFor="sh-prov">
           <TextInput id="sh-prov" value={f.province} onChange={(e) => setF({ ...f, province: e.target.value })} />
+        </Field>
+        <Field label="Address *" htmlFor="sh-addr" className="sm:col-span-2">
+          <TextInput id="sh-addr" required value={f.addressText} onChange={(e) => setF({ ...f, addressText: e.target.value })} />
         </Field>
         <Field label="Latitude *" htmlFor="sh-lat">
           <TextInput id="sh-lat" type="number" step="any" required value={f.latitude} onChange={(e) => setF({ ...f, latitude: e.target.value })} />
