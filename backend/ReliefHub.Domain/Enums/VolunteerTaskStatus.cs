@@ -2,8 +2,8 @@ namespace ReliefHub.Domain.Enums;
 
 public enum VolunteerTaskStatus
 {
-    Open,
     Assigned,
+    Accepted,
     InProgress,
     Completed,
     Cancelled

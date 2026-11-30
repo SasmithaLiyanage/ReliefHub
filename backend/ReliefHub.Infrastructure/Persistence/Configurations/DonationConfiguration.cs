@@ -17,6 +17,7 @@ public sealed class DonationConfiguration : IEntityTypeConfiguration<Donation>
         builder.Property(x => x.Type).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(x => x.Amount).HasPrecision(18, 2);
         builder.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+        builder.Property(x => x.DonorName).HasMaxLength(200).IsRequired();
         builder.Property(x => x.Quantity).HasPrecision(18, 2);
         builder.Property(x => x.MaterialDescription).HasMaxLength(1000);
         builder.Property(x => x.PaymentReference).HasMaxLength(200);

@@ -1,29 +1,47 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth';
+import { NAV_ITEMS } from '@/lib/auth/roles';
 import { RoleSwitcher } from '@/components/auth/role-switcher';
 import { Button } from '@/components/ui/button';
 import {
-  Search, Bell, Sun, Moon, Globe, ChevronDown,
+  Search, Bell, Sun, Moon, Globe, ChevronDown, Menu,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { crisisEvents } from '@/lib/mock';
-import { notifications as mockNotifications } from '@/lib/mock';
+import { comms } from '@/lib/ops/api';
+import { useCrisisScope } from '@/components/ops/crisis-scope';
+import { fmtAgo, useOpsMutation } from '@/components/ops/kit';
 
-export function TopBar() {
-  const { user } = useAuth();
+export function TopBar({ onOpenMenu }: { onOpenMenu?: () => void } = {}) {
+  const { user, isAuthenticated, canAccessNav } = useAuth();
+  const router = useRouter();
   const [isDark, setIsDark] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [activeCrisis, setActiveCrisis] = useState(crisisEvents[0]?.id || '');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const unreadCount = mockNotifications.filter((n) => !n.read).length;
+  const { crisisId, events: crisisEvents, setCrisisId } = useCrisisScope();
+  const [search, setSearch] = useState('');
+  const canSearchCases = canAccessNav(NAV_ITEMS.CASES);
+
+  // GET /api/notifications/mine — the signed-in user's own notifications
+  const notificationsQuery = useQuery({
+    queryKey: ['ops', 'notifications', 'mine'],
+    queryFn: () => comms.myNotifications(),
+    enabled: isAuthenticated,
+    refetchInterval: 60_000,
+  });
+  const notifications = notificationsQuery.data ?? [];
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const markRead = useOpsMutation((id: string) => comms.markRead(id), { invalidate: [['ops', 'notifications']] });
+  const markAll = useOpsMutation(() => comms.markAllRead(), { invalidate: [['ops', 'notifications']] });
 
   useEffect(() => {
     const stored = localStorage.getItem('theme');
     if (stored === 'dark') {
-      setIsDark(true);
       document.documentElement.classList.add('dark');
+      const id = window.setTimeout(() => setIsDark(true), 0);
+      return () => window.clearTimeout(id);
     }
   }, []);
 
@@ -38,12 +56,12 @@ export function TopBar() {
     }
   };
 
-  // Keyboard shortcut for search
+  // Keyboard shortcut focuses the case search
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        setSearchOpen(true);
+        document.getElementById('global-case-search')?.focus();
       }
     };
     window.addEventListener('keydown', handler);
@@ -51,29 +69,51 @@ export function TopBar() {
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-white/80 px-4 backdrop-blur-md dark:bg-[var(--card)]/80">
-      {/* Global Search */}
-      <button
-        onClick={() => setSearchOpen(true)}
-        className="flex h-9 w-64 items-center gap-2 rounded-lg border border-border bg-[var(--surface)] px-3 text-sm text-muted-foreground transition-colors hover:border-[var(--brand-orange)] focus:outline-none"
-      >
-        <Search className="size-4" />
-        <span className="flex-1 text-left">Search...</span>
-        <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground shadow-sm dark:bg-[var(--background)]">
-          ⌘K
-        </kbd>
-      </button>
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-white/80 px-3 backdrop-blur-md sm:gap-3 sm:px-4 dark:bg-[var(--card)]/80">
+      {onOpenMenu && (
+        <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={onOpenMenu} aria-label="Open navigation menu">
+          <Menu className="size-5" />
+        </Button>
+      )}
+      {/* Case search → /cases?search= (server-side search on GET /api/requests) */}
+      {canSearchCases ? (
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = search.trim();
+            router.push(q ? `/cases?search=${encodeURIComponent(q)}` : '/cases');
+          }}
+          className="hidden h-9 w-64 items-center gap-2 rounded-lg border border-border bg-[var(--surface)] px-3 text-sm text-muted-foreground transition-colors focus-within:border-[var(--brand-orange)] md:flex"
+        >
+          <Search className="size-4 shrink-0" />
+          <input
+            id="global-case-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search cases…"
+            aria-label="Search cases"
+            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          />
+          <kbd className="rounded bg-white px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground shadow-sm dark:bg-[var(--background)]">
+            ⌘K
+          </kbd>
+        </form>
+      ) : null}
 
       {/* Crisis Event Switcher */}
       <div className="relative ml-auto">
         <select
-          value={activeCrisis}
-          onChange={(e) => setActiveCrisis(e.target.value)}
-          className="h-9 appearance-none rounded-lg border border-border bg-[var(--surface)] px-3 pr-8 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--brand-orange)]/30"
+          value={crisisId}
+          onChange={(e) => setCrisisId(e.target.value)}
+          aria-label="Crisis event scope"
+          className="h-9 max-w-[11rem] sm:max-w-xs appearance-none rounded-lg border border-border bg-[var(--surface)] px-3 pr-8 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-[var(--brand-orange)]/30"
         >
+          <option value="">All crisis events</option>
           {crisisEvents.map((event) => (
             <option key={event.id} value={event.id}>
               {event.name}
+              {event.isActive ? '' : ` (${event.status})`}
             </option>
           ))}
         </select>
@@ -81,7 +121,7 @@ export function TopBar() {
       </div>
 
       {/* Language Switcher */}
-      <div className="flex items-center gap-1">
+      <div className="hidden items-center gap-1 sm:flex">
         <Button variant="ghost" size="icon-sm" aria-label="Switch language">
           <Globe className="size-4" />
         </Button>
@@ -99,7 +139,7 @@ export function TopBar() {
           <Bell className="size-4" />
           {unreadCount > 0 && (
             <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-[var(--priority-critical)] text-[9px] font-bold text-white">
-              {unreadCount}
+              {unreadCount > 9 ? '9+' : unreadCount}
             </span>
           )}
         </Button>
@@ -107,16 +147,43 @@ export function TopBar() {
         {showNotifications && (
           <>
             <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)} />
-            <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-border bg-card p-1 shadow-xl">
-              <div className="px-3 py-2">
+            <div className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-border bg-card p-1 shadow-xl">
+              <div className="flex items-center justify-between px-3 py-2">
                 <h3 className="text-sm font-semibold font-heading">Notifications</h3>
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => markAll.mutate(undefined)}
+                    disabled={markAll.isPending}
+                    className="text-[11px] font-medium text-[var(--brand-orange)] hover:underline disabled:opacity-50"
+                  >
+                    Mark all read
+                  </button>
+                )}
               </div>
               <div className="max-h-80 overflow-y-auto custom-scrollbar">
-                {mockNotifications.map((n) => (
-                  <div
+                {notificationsQuery.isLoading && (
+                  <p className="px-3 py-4 text-xs text-muted-foreground">Loading…</p>
+                )}
+                {notificationsQuery.error && (
+                  <p className="px-3 py-4 text-xs text-muted-foreground">Notifications are unavailable right now.</p>
+                )}
+                {!notificationsQuery.isLoading && !notificationsQuery.error && notifications.length === 0 && (
+                  <p className="px-3 py-4 text-xs text-muted-foreground">You&apos;re all caught up.</p>
+                )}
+                {notifications.map((n) => (
+                  <button
+                    type="button"
                     key={n.id}
+                    onClick={() => {
+                      if (!n.read) markRead.mutate(n.id);
+                      if (n.actionUrl && n.actionUrl.startsWith('/')) {
+                        setShowNotifications(false);
+                        router.push(n.actionUrl);
+                      }
+                    }}
                     className={cn(
-                      'flex gap-3 rounded-lg px-3 py-2.5 text-xs transition-colors hover:bg-[var(--surface)]',
+                      'flex w-full gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors hover:bg-[var(--surface)]',
                       !n.read && 'bg-[var(--surface)]'
                     )}
                   >
@@ -130,8 +197,9 @@ export function TopBar() {
                     <div className="min-w-0">
                       <p className="font-medium text-foreground">{n.title}</p>
                       <p className="mt-0.5 text-muted-foreground line-clamp-2">{n.message}</p>
+                      <p className="mt-0.5 text-[10px] text-muted-foreground">{fmtAgo(n.createdAt)}</p>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

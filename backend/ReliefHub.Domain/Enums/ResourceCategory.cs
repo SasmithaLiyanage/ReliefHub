@@ -5,8 +5,10 @@ public enum ResourceCategory
     Food,
     Water,
     Medicine,
-    Vehicle,
-    Personnel,
-    Shelter,
+    Blankets,
+    Tents,
+    Clothing,
+    Tools,
+    Fuel,
     Other
 }

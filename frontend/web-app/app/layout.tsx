@@ -23,7 +23,9 @@ export const metadata: Metadata = {
   description:
     'Real-time crisis coordination, intelligent request triaging, resource allocation, and field response operations.',
   icons: {
-    icon: '/brand/Reliefhub_without_bg.png',
+    // app/favicon.ico is added automatically by Next.js; this adds the high-res PNG.
+    icon: [{ url: '/brand/reliefhub-icon-192.png', type: 'image/png', sizes: '192x192' }],
+    apple: { url: '/brand/apple-touch-icon.png', sizes: '180x180' },
   },
 };
 

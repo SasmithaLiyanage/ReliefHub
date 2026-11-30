@@ -15,9 +15,12 @@ public class VolunteerTask
     public int VolunteersNeeded { get; set; }
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
+    public string? AddressText { get; set; }
+    public string? District { get; set; }
+    public string? Province { get; set; }
     public DateTime StartsAtUtc { get; set; }
     public DateTime EndsAtUtc { get; set; }
-    public VolunteerTaskStatus Status { get; set; } = VolunteerTaskStatus.Open;
+    public VolunteerTaskStatus Status { get; set; } = VolunteerTaskStatus.Assigned;
     public Guid CreatedByUserId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }

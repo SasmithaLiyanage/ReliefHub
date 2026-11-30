@@ -6,6 +6,7 @@
 // ─── Enums ──────────────────────────────────────────────────
 
 export type Priority = 'critical' | 'high' | 'medium' | 'low';
+export type AiStatus = 'analysing' | 'ready' | 'fallback' | 'failed';
 export type RequestStatus =
   | 'submitted'
   | 'under_review'
@@ -75,6 +76,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  fullName?: string;
   role: UserRole;
   avatar?: string;
   phone?: string;
@@ -110,6 +112,7 @@ export interface CrisisEvent {
 
 export interface AssistanceRequest {
   id: string;
+  referenceNumber?: string;
   crisisEventId: string;
   citizenId: string;
   citizenName: string;
@@ -133,6 +136,7 @@ export interface AssistanceRequest {
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;
+  aiStatus?: AiStatus;
 }
 
 export interface Evidence {
@@ -167,6 +171,8 @@ export interface AiRecommendation {
   alternativeAllocations?: AlternativeAllocation[];
   createdAt: string;
   modelVersion: string;
+  status?: string;
+  isFallbackRule?: boolean;
 }
 
 export interface ResourceMatch {

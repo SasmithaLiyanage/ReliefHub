@@ -5,8 +5,7 @@ public enum CrisisType
     Flood,
     Landslide,
     Earthquake,
-    Storm,
-    DiseaseOutbreak,
-    MassDisplacement,
+    Cyclone,
+    Drought,
     Other
 }

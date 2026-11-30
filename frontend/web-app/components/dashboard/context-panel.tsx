@@ -1,411 +1,383 @@
 'use client';
 
 import { useState } from 'react';
-import { AssistanceRequest, Shelter, ResourceDepot, Priority } from '@/types';
+import type {
+  AssistanceRequest,
+  InventoryItem,
+  Shelter,
+} from '@/lib/ops/types';
 import { cn } from '@/lib/utils';
+import { ConfidenceRing, PriorityBadge } from '@/components/shared/badges';
+import { Pill, fmtNum, fmtPct, humanize, useOpsMutation } from '@/components/ops/kit';
+import { ai } from '@/lib/ops/api';
+import { useAuth } from '@/lib/auth';
+import { allows } from '@/lib/ops/permissions';
 import {
-  PriorityBadge, StatusBadge, CategoryIcon, ConfidenceRing,
-  AiSuggestedBadge, KpiCard
-} from '@/components/shared/badges';
-import {
-  Sparkles, AlertTriangle, CheckCircle2, XCircle, ArrowUpRight,
-  ShieldAlert, Clock, Phone, MapPin, Users, Package, FileText,
-  History, ArrowRight, ExternalLink, ThumbsUp, GitMerge, AlertCircle
+  AlertTriangle, CheckCircle2, ExternalLink, Home, Loader2, MapPin, Package, RefreshCw, Sparkles, Users, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { toast } from 'sonner';
 
 interface ContextPanelProps {
   request: AssistanceRequest | null;
   onClose: () => void;
-  onApproveAi: (requestId: string) => void;
-  onOverridePriority: (requestId: string, newPriority: Priority) => void;
-  shelters?: Shelter[];
-  depots?: ResourceDepot[];
+  onOpenFullModal: (requestId: string) => void;
+  onApproveRequest?: (requestId: string) => void;
+  approvePending?: boolean;
+  canManage?: boolean;
+  shelters: Shelter[];
+  lowStockItems: InventoryItem[];
+  kpis?: { openCases: number; avgResponseTimeHrs: number };
+  pendingAiCount?: number;
 }
 
 export function ContextPanel({
   request,
   onClose,
-  onApproveAi,
-  onOverridePriority,
-  shelters = [],
-  depots = [],
+  onOpenFullModal,
+  onApproveRequest,
+  approvePending,
+  canManage,
+  shelters,
+  lowStockItems,
+  kpis,
+  pendingAiCount,
 }: ContextPanelProps) {
-  const [activeTab, setActiveTab] = useState<'details' | 'ai' | 'audit'>('ai');
-  const [overrideOpen, setOverrideOpen] = useState(false);
+  const { user } = useAuth();
+  const canReviewAi = allows(user?.role, 'reviewAi');
+  const [activeTab, setActiveTab] = useState<'ai' | 'details' | 'audit'>('ai');
+  const [liveRec, setLiveRec] = useState<AssistanceRequest['aiRecommendation']>(null);
+  const runGemini = useOpsMutation(
+    (id: string) => ai.reanalyse(id),
+    {
+      success: 'AI analysis updated',
+      onSuccess: (rec) => setLiveRec(rec),
+    }
+  );
 
-  // If no case is selected, render Operational Overview
   if (!request) {
+    const nearFullShelters = shelters.filter(
+      (s) => s.totalCapacity > 0 && s.currentOccupancy / s.totalCapacity >= 0.75
+    );
+    const totalCap = shelters.reduce((sum, s) => sum + (s.totalCapacity || 0), 0);
+    const totalOcc = shelters.reduce((sum, s) => sum + (s.currentOccupancy || 0), 0);
+
     return (
-      <div className="flex h-full flex-col border-l border-border bg-card p-4 overflow-y-auto custom-scrollbar">
+      <div className="custom-scrollbar flex h-full flex-col overflow-y-auto border-l border-border bg-card p-4">
         <div className="border-b border-border pb-3">
           <h3 className="font-heading text-base font-bold text-foreground">
             Operational Summary
           </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            System pulse & automated triage telemetry
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Live telemetry for the selected crisis scope
           </p>
         </div>
 
-        {/* AI Triage Performance Stats */}
-        <div className="mt-4 rounded-xl border border-violet-500/20 bg-violet-500/5 p-3.5 space-y-2.5">
+        {/* Live Telemetry Stats */}
+        <div className="mt-4 space-y-2.5 rounded-xl border border-[var(--ai-border)] bg-[var(--ai-surface)] p-3.5">
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-              <Sparkles className="size-3.5 text-violet-500" />
-              AI Assistant Health
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ai-foreground)]">
+              <Sparkles className="size-3.5 text-[var(--ai)]" />
+              Live Operations Pulse
             </span>
             <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-              ONLINE
+              LIVE
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2 text-center">
-            <div className="rounded-lg bg-card p-2 border border-border">
-              <p className="text-[10px] text-muted-foreground">Triage Accuracy</p>
-              <p className="text-base font-bold font-heading text-foreground">94.8%</p>
+            <div className="rounded-lg border border-border bg-card p-2">
+              <p className="text-[10px] text-muted-foreground">Open Cases</p>
+              <p className="font-heading text-base font-bold text-foreground">
+                {kpis ? fmtNum(kpis.openCases) : '—'}
+              </p>
             </div>
-            <div className="rounded-lg bg-card p-2 border border-border">
+            <div className="rounded-lg border border-border bg-card p-2">
               <p className="text-[10px] text-muted-foreground">Avg Response</p>
-              <p className="text-base font-bold font-heading text-foreground">4.2 min</p>
+              <p className="font-heading text-base font-bold text-foreground">
+                {kpis ? `${kpis.avgResponseTimeHrs.toFixed(1)}h` : '—'}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-card p-2">
+              <p className="text-[10px] text-muted-foreground">Shelter Beds</p>
+              <p className="font-heading text-base font-bold text-foreground">
+                {totalCap > 0 ? fmtPct((totalOcc / totalCap) * 100, 0) : '—'}
+              </p>
+            </div>
+            <div className="rounded-lg border border-border bg-card p-2">
+              <p className="text-[10px] text-muted-foreground">AI Pending</p>
+              <p className="font-heading text-base font-bold text-foreground">
+                {pendingAiCount !== undefined ? fmtNum(pendingAiCount) : '—'}
+              </p>
             </div>
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            18 requests automatically classified this hour with zero safety overrides.
-          </p>
         </div>
 
-        {/* Stockpile & Resource Alerts */}
+        {/* Real Low-Stock & Shelter Alerts */}
         <div className="mt-4 space-y-2">
-          <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">
-            Critical Alerts & Conflicts
+          <h4 className="text-xs font-semibold tracking-wider text-foreground uppercase">
+            Live Alerts ({lowStockItems.length + nearFullShelters.length})
           </h4>
 
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="size-4 text-amber-500 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-xs font-bold text-foreground">
-                  Gampaha Depot Clean Water Reserve Low
-                </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Remaining: 340 units. Projected exhaustion in 6 hours if flood intake rate continues.
-                </p>
-              </div>
-            </div>
-          </div>
+          {lowStockItems.length === 0 && nearFullShelters.length === 0 && (
+            <p className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">
+              No low-stock inventory or high-occupancy shelter alerts in this crisis scope.
+            </p>
+          )}
 
-          <div className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-3">
-            <div className="flex items-start gap-2">
-              <ShieldAlert className="size-4 text-blue-500 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-xs font-bold text-foreground">
-                  Shelter Maligawatta Near Capacity (78%)
-                </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  156/200 occupants. Suggest rerouting upcoming family allocations to Kelaniya Temple Grounds.
-                </p>
+          {lowStockItems.slice(0, 4).map((item) => (
+            <div key={item.id} className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                <div>
+                  <p className="text-xs font-bold text-foreground">
+                    {item.resourceName} Low Stock
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {item.warehouseName} · {fmtNum(item.quantityAvailable)} {item.unit} available (min {fmtNum(item.reorderLevel)}).
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
+          ))}
+
+          {nearFullShelters.slice(0, 3).map((s) => (
+            <div key={s.id} className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-3">
+              <div className="flex items-start gap-2">
+                <Home className="mt-0.5 size-4 shrink-0 text-blue-500" />
+                <div>
+                  <p className="text-xs font-bold text-foreground">
+                    {s.name} Near Capacity ({Math.round((s.currentOccupancy / s.totalCapacity) * 100)}%)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {fmtNum(s.currentOccupancy)} / {fmtNum(s.totalCapacity)} beds occupied · {s.location?.district || 'Sri Lanka'}.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
 
-        {/* Instructions placeholder */}
         <div className="mt-auto border-t border-border pt-4 text-center">
           <p className="text-xs text-muted-foreground">
-            👈 Select any incident on the map or left queue to inspect AI reasoning, approve triage, or dispatch aid.
+            Select any incident on the Sri Lanka map or left queue to inspect details, AI triage, or dispatch aid.
           </p>
         </div>
       </div>
     );
   }
 
-  const dup = request.duplicateFlags && request.duplicateFlags.length > 0 ? request.duplicateFlags[0] : null;
-
-  // When a case IS selected
   return (
     <div className="flex h-full flex-col border-l border-border bg-card">
-      {/* ── Header ── */}
       <div className="border-b border-border p-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <PriorityBadge priority={request.priority} />
             <span className="font-mono text-xs font-bold text-muted-foreground">
-              {request.id}
+              {request.referenceNumber}
             </span>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="rounded-lg p-1 text-muted-foreground hover:bg-[var(--surface)] hover:text-foreground"
           >
-            ✕
+            <X className="size-4" />
           </button>
         </div>
 
-        <h3 className="mt-2 text-base font-bold font-heading text-foreground">
-          {request.citizenName}
+        <h3 className="mt-2 font-heading text-base font-bold text-foreground">
+          {request.citizenName || request.title}
         </h3>
         <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          {request.householdSize ? (
+            <span className="flex items-center gap-1">
+              <Users className="size-3.5" /> {request.householdSize} members
+            </span>
+          ) : null}
           <span className="flex items-center gap-1">
-            <Users className="size-3.5" /> {request.householdSize || 4} members
+            <MapPin className="size-3.5" /> {request.location?.district || request.location?.address || 'Sri Lanka'}
           </span>
-          <span className="flex items-center gap-1">
-            <MapPin className="size-3.5" /> {request.location.district || 'Western'}
-          </span>
+          <Pill value={request.status} label={humanize(request.status)} />
         </div>
 
-        {/* Tab switcher */}
         <div className="mt-3 flex rounded-lg bg-[var(--surface)] p-1 text-xs font-medium">
-          <button
-            onClick={() => setActiveTab('ai')}
-            className={cn(
-              'flex-1 rounded-md py-1 transition-colors',
-              activeTab === 'ai'
-                ? 'bg-card text-foreground shadow-xs font-semibold'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            AI Triage
-          </button>
-          <button
-            onClick={() => setActiveTab('details')}
-            className={cn(
-              'flex-1 rounded-md py-1 transition-colors',
-              activeTab === 'details'
-                ? 'bg-card text-foreground shadow-xs font-semibold'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            Details
-          </button>
-          <button
-            onClick={() => setActiveTab('audit')}
-            className={cn(
-              'flex-1 rounded-md py-1 transition-colors',
-              activeTab === 'audit'
-                ? 'bg-card text-foreground shadow-xs font-semibold'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            Audit Log
-          </button>
+          {(['ai', 'details', 'audit'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setActiveTab(t)}
+              className={cn(
+                'flex-1 rounded-md py-1 transition-colors',
+                activeTab === t ? 'bg-card font-semibold text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t === 'ai' ? 'AI Triage' : t === 'details' ? 'Details' : 'History'}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* ── Tab Content ── */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 custom-scrollbar">
-        {activeTab === 'ai' && (
-          <>
-            {/* AI Recommendation Summary Box */}
-            <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3.5 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300">
-                  <Sparkles className="size-4 text-violet-500" />
-                  AI Triage Analysis
-                </span>
-                {request.aiRecommendation && (
-                  <ConfidenceRing value={request.aiRecommendation.confidence} size={42} />
+      <div className="custom-scrollbar flex-1 space-y-3.5 overflow-y-auto p-3.5">
+        {activeTab === 'ai' && (() => {
+          const rec = liveRec && liveRec.requestId === request.id ? liveRec : request.aiRecommendation;
+          return (
+            <div className="space-y-3 rounded-xl border border-[var(--ai-border)] bg-[var(--ai-surface)] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--ai-foreground)]">
+                    <Sparkles className="size-4 text-[var(--ai)]" />
+                    Gemini AI Triage
+                  </span>
+                  {rec && (
+                    <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                      {rec.modelVersion}{rec.isFallbackRule ? ' (fallback)' : ' (live)'}
+                    </span>
+                  )}
+                </div>
+                {rec && (
+                  <ConfidenceRing value={Math.round(rec.confidence > 1 ? rec.confidence : rec.confidence * 100)} size={42} />
                 )}
               </div>
 
-              <div>
-                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Reasoning & Evidence
-                </p>
-                <div className="mt-1 space-y-1">
-                  {request.aiRecommendation?.rationale?.map((r, i) => (
-                    <p key={i} className="text-xs text-foreground leading-relaxed flex items-start gap-1.5">
-                      <span className="text-violet-500 font-bold">•</span>
-                      <span>{r}</span>
-                    </p>
-                  )) || (
-                    <p className="text-xs text-foreground leading-relaxed">
-                      Urgent keywords detected: family without shelter, vulnerable dependents, rising flood level.
+              {canReviewAi && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={runGemini.isPending}
+                  onClick={() => runGemini.mutate(request.id)}
+                  className="h-7 w-full gap-1.5 border-[var(--ai-border)] bg-card text-xs text-[var(--ai-foreground)] hover:bg-[var(--ai-surface)]"
+                >
+                  {runGemini.isPending ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-3" />
+                  )}
+                  Re-run AI analysis
+                </Button>
+              )}
+
+              {rec ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="text-muted-foreground">Recommended:</span>
+                    <PriorityBadge priority={(rec.recommendedPriority as 'critical' | 'high' | 'medium' | 'low') || request.priority} size="sm" />
+                    <span className="font-mono text-[11px] font-semibold text-foreground">
+                      {Math.round(rec.urgencyScore)}/100
+                    </span>
+                    {rec.isFallbackRule && <Pill tone="amber" label="AI fallback" />}
+                  </div>
+                  {rec.isFallbackRule && (
+                    <p className="rounded-md bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                      AI unavailable, using rules
                     </p>
                   )}
-                </div>
-              </div>
-
-              {/* Suggested Resources */}
-              {request.aiRecommendation?.suggestedResources && request.aiRecommendation.suggestedResources.length > 0 && (
-                <div className="rounded-lg bg-card/80 p-2.5 border border-border/80 text-xs space-y-1.5">
-                  <p className="font-semibold text-foreground flex items-center gap-1.5">
-                    <Package className="size-3.5 text-primary" />
-                    Recommended Dispatch Matches
-                  </p>
-                  {request.aiRecommendation.suggestedResources.map((res, i) => (
-                    <div key={i} className="flex items-center justify-between text-muted-foreground text-[11px]">
-                      <span>{res.resourceName} ({res.quantity} units)</span>
-                      <span className="text-foreground font-mono">{res.depotName}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Duplicate Flag Alert */}
-            {dup && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
-                <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-semibold text-xs">
-                  <GitMerge className="size-4" />
-                  <span>Potential Duplicate Detected</span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Matched with <strong className="text-foreground">{dup.duplicateRequestId}</strong> ({dup.similarity}% similarity).
-                </p>
-                <p className="text-[11px] text-muted-foreground italic">
-                  Matched attributes: {dup.matchedFields.join(', ')}
-                </p>
-                <div className="flex gap-2 pt-1">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => toast.success(`Merged with ${dup.duplicateRequestId}`)}
-                  >
-                    Merge Incidents
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => toast.info('Marked as distinct incident')}
-                  >
-                    Keep Distinct
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* Human in the loop action buttons */}
-            <div className="space-y-2 pt-2 border-t border-border">
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Human-in-the-Loop Actions
-              </p>
-
-              <Button
-                className="w-full brand-gradient text-white font-medium shadow-sm hover:opacity-95"
-                size="sm"
-                onClick={() => {
-                  onApproveAi(request.id);
-                  toast.success('AI Triage classification approved and queued for dispatch!');
-                }}
-              >
-                <ThumbsUp className="size-4 mr-1.5" />
-                Approve AI Triage & Dispatch
-              </Button>
-
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setOverrideOpen(!overrideOpen)}
-                  className="text-xs"
-                >
-                  Override Priority
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => toast.success('Assigned to nearest Field Rescue Team')}
-                  className="text-xs"
-                >
-                  Assign Unit
-                </Button>
-              </div>
-
-              {overrideOpen && (
-                <div className="rounded-lg border border-border bg-[var(--surface)] p-2.5 space-y-2 animate-in fade-in">
-                  <p className="text-[11px] font-medium text-foreground">Select New Priority:</p>
-                  <div className="grid grid-cols-4 gap-1">
-                    {(['critical', 'high', 'medium', 'low'] as Priority[]).map((p) => (
-                      <button
-                        key={p}
-                        onClick={() => {
-                          onOverridePriority(request.id, p);
-                          setOverrideOpen(false);
-                          toast.warning(`Priority manually overridden to ${p.toUpperCase()}`);
-                        }}
-                        className="rounded px-2 py-1 text-[10px] font-bold uppercase bg-card border border-border hover:bg-primary hover:text-white transition-colors"
-                      >
-                        {p}
-                      </button>
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Reasoning & Evidence
+                    </p>
+                    {rec.rationale.map((r, i) => (
+                      <p key={i} className="flex items-start gap-1.5 text-xs leading-relaxed text-foreground">
+                        <span className="font-bold text-[var(--ai)]">•</span>
+                        <span>{r}</span>
+                      </p>
                     ))}
                   </div>
+
+                  {rec.suggestedResources.length > 0 && (
+                    <div className="space-y-1.5 rounded-lg border border-border/80 bg-card/80 p-2.5 text-xs">
+                      <p className="flex items-center gap-1.5 font-semibold text-foreground">
+                        <Package className="size-3.5 text-primary" />
+                        Suggested Resources
+                      </p>
+                      {rec.suggestedResources.map((res, i) => (
+                        <div key={i} className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          <span>{res.resourceName} ({res.quantity})</span>
+                          <span className="font-mono text-foreground">{res.depotName}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : request.aiStatus === 'analysing' ? (
+                <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/80 p-2.5 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin text-[var(--ai)]" />
+                  <span>Analysing request with Google Gemini AI…</span>
                 </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {request.aiStatus === 'failed' ? 'AI unavailable, using rules. ' : ''}
+                  No AI recommendation yet. Click above to run real-time AI analysis.
+                </p>
               )}
             </div>
-          </>
-        )}
+          );
+        })()}
 
         {activeTab === 'details' && (
           <div className="space-y-3 text-xs">
-            <div>
-              <p className="font-semibold text-muted-foreground">Original Description</p>
-              <div className="mt-1 rounded-lg bg-[var(--surface)] p-2.5 text-foreground leading-relaxed">
-                {request.description}
-              </div>
+            <div className="rounded-xl border border-border bg-[var(--surface)] p-3">
+              <p className="text-[11px] text-muted-foreground">Category</p>
+              <p className="mt-0.5 font-semibold text-foreground">{humanize(request.category)}</p>
+              <p className="mt-2 text-[11px] text-muted-foreground">Description</p>
+              <p className="mt-0.5 leading-relaxed text-foreground">{request.description}</p>
             </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-lg border border-border p-2">
-                <p className="text-muted-foreground">Category</p>
-                <p className="font-semibold text-foreground capitalize">{request.category}</p>
-              </div>
-              <div className="rounded-lg border border-border p-2">
-                <p className="text-muted-foreground">Status</p>
-                <StatusBadge status={request.status} size="sm" />
-              </div>
-            </div>
-
-            {request.specialNeeds && request.specialNeeds.length > 0 && (
-              <div className="rounded-lg border border-border p-2.5">
-                <p className="font-semibold text-muted-foreground">Special Needs & Vulnerabilities</p>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {request.specialNeeds.map((need, idx) => (
-                    <span key={idx} className="rounded bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                      {need}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div>
-              <p className="font-semibold text-muted-foreground">Location Coordinates</p>
-              <div className="mt-1 rounded-lg border border-border p-2.5 space-y-1">
-                <p className="font-medium text-foreground">{request.location.address || 'Street Location'}</p>
-                <p className="text-[11px] text-muted-foreground font-mono">
-                  District: {request.location.district || 'Western'} | {request.location.lat.toFixed(4)}, {request.location.lng.toFixed(4)}
+            <div className="rounded-xl border border-border bg-[var(--surface)] p-3">
+              <p className="text-[11px] text-muted-foreground">Address / Coordinates</p>
+              <p className="mt-0.5 text-foreground">{request.location?.address || request.location?.district || '—'}</p>
+              {request.location?.lat ? (
+                <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                  {request.location.lat.toFixed(4)}, {request.location.lng.toFixed(4)}
                 </p>
-              </div>
+              ) : null}
             </div>
           </div>
         )}
 
         {activeTab === 'audit' && (
-          <div className="space-y-3 text-xs">
-            <p className="font-semibold text-muted-foreground">Chain of Custody & Audit Trail</p>
-            <div className="relative pl-4 space-y-3 border-l-2 border-border ml-2">
-              {request.statusHistory && request.statusHistory.length > 0 ? (
-                request.statusHistory.map((entry, index) => (
-                  <div key={index} className="relative">
-                    <div className="absolute -left-[21px] top-1 size-2 rounded-full bg-primary" />
-                    <p className="font-semibold text-foreground capitalize">{entry.status.replace('_', ' ')}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      By {entry.userName} {entry.note ? `— "${entry.note}"` : ''}
-                    </p>
-                    <span className="text-[10px] text-slate-400">
-                      {new Date(entry.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          <div className="space-y-2 text-xs">
+            {request.statusHistory?.length ? (
+              request.statusHistory.map((h, i) => (
+                <div key={i} className="rounded-lg border border-border bg-[var(--surface)] p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground">{humanize(h.status)}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {new Date(h.timestamp).toLocaleString()}
                     </span>
                   </div>
-                ))
-              ) : (
-                <div className="relative">
-                  <div className="absolute -left-[21px] top-1 size-2 rounded-full bg-violet-500" />
-                  <p className="font-semibold text-foreground">AI Triage Evaluated</p>
-                  <p className="text-[11px] text-muted-foreground">ReliefNet v4.1 confidence score: {request.aiRecommendation?.confidence || 92}%</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">{h.userName}</p>
+                  {h.note && <p className="mt-1 text-[11px] text-foreground">{h.note}</p>}
                 </div>
-              )}
-            </div>
+              ))
+            ) : (
+              <p className="text-xs text-muted-foreground">No status history recorded.</p>
+            )}
           </div>
+        )}
+      </div>
+
+      {/* Footer Actions */}
+      <div className="flex flex-col gap-2 border-t border-border p-3.5">
+        <Button
+          type="button"
+          onClick={() => onOpenFullModal(request.id)}
+          className="w-full bg-[var(--action)] text-[var(--action-foreground)] hover:bg-[var(--action)]/90"
+          size="sm"
+        >
+          <ExternalLink className="mr-1.5 size-3.5" />
+          View full case
+        </Button>
+        {canManage && onApproveRequest && request.status !== 'approved' && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={approvePending}
+            onClick={() => onApproveRequest(request.id)}
+            className="w-full"
+          >
+            <CheckCircle2 className="mr-1.5 size-3.5 text-emerald-600" />
+            Quick Approve Case
+          </Button>
         )}
       </div>
     </div>

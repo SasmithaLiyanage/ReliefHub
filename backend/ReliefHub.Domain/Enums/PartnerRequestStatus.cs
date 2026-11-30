@@ -4,6 +4,5 @@ public enum PartnerRequestStatus
 {
     Pending,
     Accepted,
-    Declined,
-    Fulfilled
+    Declined
 }

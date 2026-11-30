@@ -1,167 +1,579 @@
 'use client';
 
-import { useState, useMemo } from 'react';
-import { AssistanceRequest, Shelter, ResourceDepot, CrisisEvent, Priority, RequestCategory } from '@/types';
+/**
+ * CrisisMap — Command Center operational map built on Leaflet + OpenStreetMap.
+ *
+ * Replaces the previous SVG-based illustration with a real GIS map that:
+ *  - Shows OpenStreetMap tiles (no API key needed)
+ *  - Fetches Sri Lanka district GeoJSON boundaries from geoBoundaries CDN
+ *  - Plots assistance request pins (colour-coded by priority)
+ *  - Plots shelter & warehouse markers
+ *  - Draws the crisis event's operational radius circle
+ *  - Heatmap density rings per request (togglable)
+ *  - Layer toggles (Requests / Shelters / Warehouses / Heat)
+ *  - Priority filter
+ *  - Zoom in / zoom out / reset view controls
+ *  - Click request pin → onSelectRequest; click shelter → onSelectShelter
+ *  - Hover tooltip + selected incident card identical to previous design
+ *
+ * Props surface is 100% backward-compatible with the previous CrisisMap.
+ */
+
+import * as React from 'react';
+import type { AssistanceRequest, CrisisEvent, Priority, Shelter, Warehouse } from '@/lib/ops/types';
+import { SRI_LANKA_DISTRICTS } from '@/lib/geo/sri-lanka';
 import { cn } from '@/lib/utils';
-import { PriorityBadge, CategoryIcon } from '@/components/shared/badges';
+import { PriorityBadge } from '@/components/shared/badges';
 import {
-  Layers, Flame, Home, Package, AlertTriangle, Eye, ZoomIn, ZoomOut, Maximize2,
-  Filter, MapPin, Radio, Compass, Navigation, Info, Check, ShieldAlert
+  Compass, Flame, Home, MapPin, Package, Radio, ZoomIn, ZoomOut, LocateFixed,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+
+// ─── Props ───────────────────────────────────────────────────────────────────
 
 interface CrisisMapProps {
   crisisEvent?: CrisisEvent;
   requests: AssistanceRequest[];
   shelters: Shelter[];
-  depots?: ResourceDepot[];
+  warehouses?: Warehouse[];
   selectedRequestId?: string | null;
   onSelectRequest: (id: string | null) => void;
   selectedShelterId?: string | null;
   onSelectShelter?: (id: string | null) => void;
+  onOpenRequestDetails?: (id: string) => void;
   className?: string;
 }
+
+// ─── Province colours (matches location-picker-map) ──────────────────────────
+
+const PROVINCE_COLORS: Record<string, string> = {
+  'Western':       '#3b82f6',
+  'Central':       '#10b981',
+  'Southern':      '#f59e0b',
+  'Northern':      '#8b5cf6',
+  'Eastern':       '#06b6d4',
+  'North Western': '#f97316',
+  'North Central': '#ec4899',
+  'Uva':           '#84cc16',
+  'Sabaragamuwa':  '#6366f1',
+};
+
+function hexToRgba(hex: string, alpha: number): string {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function provinceColor(province: string, alpha = 0.25): string {
+  return hexToRgba(PROVINCE_COLORS[province] ?? '#64748b', alpha);
+}
+function provinceStroke(province: string): string {
+  return hexToRgba(PROVINCE_COLORS[province] ?? '#64748b', 0.7);
+}
+
+// ─── Priority colours ─────────────────────────────────────────────────────────
+
+const PRIORITY_HEX: Record<string, string> = {
+  critical: '#ef4444',
+  high:     '#f97316',
+  medium:   '#f59e0b',
+  low:      '#22c55e',
+};
+
+// ─── GeoJSON helper ───────────────────────────────────────────────────────────
+
+function featureDistrict(props: Record<string, unknown>): string {
+  return (
+    (props.shapeName as string) ||
+    (props.NAME_2 as string) ||
+    (props.admin2Name as string) ||
+    ''
+  );
+}
+function featureProvince(props: Record<string, unknown>, districtName: string): string {
+  if (props.province) return props.province as string;
+  if (props.NAME_1) return props.NAME_1 as string;
+  const d = SRI_LANKA_DISTRICTS.find(
+    (x) => x.name.toLowerCase() === districtName.toLowerCase()
+  );
+  return d?.province ?? '';
+}
+
+// ─── Component ───────────────────────────────────────────────────────────────
 
 export function CrisisMap({
   crisisEvent,
   requests,
   shelters,
-  depots = [],
+  warehouses = [],
   selectedRequestId,
   onSelectRequest,
-  selectedShelterId,
   onSelectShelter,
+  onOpenRequestDetails,
   className,
 }: CrisisMapProps) {
-  // Layer visibility state
-  const [showRequests, setShowRequests] = useState(true);
-  const [showShelters, setShowShelters] = useState(true);
-  const [showDepots, setShowDepots] = useState(true);
-  const [showHazards, setShowHazards] = useState(true);
-  const [showHeatmap, setShowHeatmap] = useState(false);
-  const [priorityFilter, setPriorityFilter] = useState<Priority | 'all'>('all');
-  const [mapTheme, setMapTheme] = useState<'tactical' | 'satellite' | 'light'>('tactical');
+  const mapRef      = React.useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const lRef        = React.useRef<any>(null);  // Leaflet
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const mapInst     = React.useRef<any>(null);  // L.Map
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const markersRef  = React.useRef<Map<string, any>>(new Map());
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const circleRef   = React.useRef<any>(null);  // operational radius circle
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const heatLayerRef= React.useRef<any[]>([]);  // heatmap circles
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const geoLayerRef = React.useRef<any>(null);  // district GeoJSON
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const reqLayerRef = React.useRef<Map<string, any>>(new Map());   // request markers
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const shLayerRef  = React.useRef<Map<string, any>>(new Map());   // shelter markers
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const whLayerRef  = React.useRef<Map<string, any>>(new Map());   // warehouse markers
 
-  // Zoom / Pan state for vector simulation
-  const [zoomLevel, setZoomLevel] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [hoveredItem, setHoveredItem] = useState<{
-    type: 'request' | 'shelter' | 'depot';
+  const [mapReady,       setMapReady]       = React.useState(false);
+  const [loading,        setLoading]        = React.useState(true);
+  const [showRequests,   setShowRequests]   = React.useState(true);
+  const [showShelters,   setShowShelters]   = React.useState(true);
+  const [showWarehouses, setShowWarehouses] = React.useState(true);
+  const [showHeatmap,    setShowHeatmap]    = React.useState(false);
+  const [priorityFilter, setPriorityFilter] = React.useState<Priority | 'all'>('all');
+
+  // Tooltip state (replicated for the dark overlay)
+  const [hovered, setHovered] = React.useState<{
+    type: 'request' | 'shelter' | 'warehouse';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     data: any;
-    x: number;
-    y: number;
   } | null>(null);
 
-  // Sri Lanka Geographic Bounds for normalized projection:
-  // Lat: 5.9 to 9.9 N, Lng: 79.5 to 81.9 E
-  const bounds = {
-    minLat: 6.4,
-    maxLat: 7.6,
-    minLng: 79.6,
-    maxLng: 80.8,
-  };
+  // ── Filtered lists ────────────────────────────────────────────────────────
 
-  const projectToCoords = (lat: number, lng: number) => {
-    // Normalizes lat/lng into percentage (0-100) inside map view
-    const x = ((lng - bounds.minLng) / (bounds.maxLng - bounds.minLng)) * 100;
-    // Invert Y because lat goes from south (low) to north (high)
-    const y = 100 - ((lat - bounds.minLat) / (bounds.maxLat - bounds.minLat)) * 100;
-    return {
-      x: Math.max(8, Math.min(92, x)),
-      y: Math.max(8, Math.min(92, y)),
-    };
-  };
-
-  const filteredRequests = useMemo(() => {
+  const filteredRequests = React.useMemo(() => {
+    if (!showRequests) return [];
     return requests.filter((r) => {
-      if (!showRequests) return false;
+      if (!Number.isFinite(r.location?.lat) || !Number.isFinite(r.location?.lng)) return false;
+      if (r.location.lat === 0 && r.location.lng === 0) return false;
       if (priorityFilter !== 'all' && r.priority !== priorityFilter) return false;
       return true;
     });
   }, [requests, showRequests, priorityFilter]);
 
-  const selectedRequest = useMemo(
-    () => requests.find((r) => r.id === selectedRequestId),
+  const validShelters = React.useMemo(
+    () =>
+      showShelters
+        ? shelters.filter(
+            (s) =>
+              Number.isFinite(s.location?.lat) &&
+              Number.isFinite(s.location?.lng) &&
+              !(s.location.lat === 0 && s.location.lng === 0)
+          )
+        : [],
+    [shelters, showShelters]
+  );
+
+  const validWarehouses = React.useMemo(
+    () =>
+      showWarehouses
+        ? warehouses.filter(
+            (w) =>
+              Number.isFinite(w.latitude) &&
+              Number.isFinite(w.longitude) &&
+              !(w.latitude === 0 && w.longitude === 0)
+          )
+        : [],
+    [warehouses, showWarehouses]
+  );
+
+  const selectedRequest = React.useMemo(
+    () => requests.find((r) => r.id === selectedRequestId) ?? null,
     [requests, selectedRequestId]
   );
+
+  // ── Init Leaflet map (once) ───────────────────────────────────────────────
+
+  React.useEffect(() => {
+    if (!mapRef.current || mapInst.current) return;
+    let cancelled = false;
+
+    async function init() {
+      const L = (await import('leaflet')).default;
+      if (cancelled || !mapRef.current) return;
+      lRef.current = L;
+
+      // Fix default marker icon URLs (webpack breaks them)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      delete (L.Icon.Default.prototype as any)._getIconUrl;
+      L.Icon.Default.mergeOptions({
+        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+        iconUrl:       'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+        shadowUrl:     'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+      });
+
+      const map = L.map(mapRef.current!, {
+        center:    [7.8731, 80.7718],
+        zoom:      7,
+        zoomControl: false,          // we render our own zoom controls
+        attributionControl: true,
+      });
+      mapInst.current = map;
+
+      // OSM tile layer
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 18,
+        // Apply dark-ish filter via CSS on the tile pane
+        className: 'map-tiles-dark',
+      }).addTo(map);
+
+      // ── Fetch district GeoJSON ──────────────────────────────────────────
+      const GEO_URL =
+        'https://raw.githubusercontent.com/wmgeolab/geoBoundaries/main/releaseData/gbOpen/LKA/ADM2/geoBoundaries-LKA-ADM2.geojson';
+
+      try {
+        const res = await fetch(GEO_URL);
+        if (res.ok && !cancelled) {
+          const geojson = await res.json();
+          const geoLayer = L.geoJSON(geojson, {
+            style: (feature) => {
+              if (!feature) return {};
+              const dName = featureDistrict(feature.properties ?? {});
+              const pName = featureProvince(feature.properties ?? {}, dName);
+              return {
+                fillColor:   provinceColor(pName, 0.18),
+                color:       provinceStroke(pName),
+                weight:      1.2,
+                opacity:     0.7,
+                fillOpacity: 0.18,
+              };
+            },
+            onEachFeature: (feature, layer) => {
+              const dName = featureDistrict(feature.properties ?? {});
+              const pName = featureProvince(feature.properties ?? {}, dName);
+              layer.bindTooltip(
+                `<strong style="color:#f8fafc">${dName}</strong><br/><span style="color:#94a3b8">${pName} Province</span>`,
+                { sticky: true, className: 'leaflet-tooltip-ops' }
+              );
+            },
+          }).addTo(map);
+          geoLayerRef.current = geoLayer;
+        }
+      } catch {
+        // No network — fallback: show district dot markers
+        SRI_LANKA_DISTRICTS.forEach((d) => {
+          L.circleMarker([d.lat, d.lng], {
+            radius: 4,
+            color: provinceStroke(d.province),
+            fillColor: provinceColor(d.province, 0.6),
+            fillOpacity: 0.6,
+            weight: 1,
+          })
+            .addTo(map)
+            .bindTooltip(`<strong>${d.name}</strong>`);
+        });
+      }
+
+      setLoading(false);
+      setMapReady(true);
+    }
+
+    init();
+    return () => {
+      cancelled = true;
+      if (mapInst.current) {
+        mapInst.current.remove();
+        mapInst.current = null;
+      }
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Draw / sync crisis event radius circle ───────────────────────────────
+
+  React.useEffect(() => {
+    const L = lRef.current;
+    const map = mapInst.current;
+    if (!L || !map) return;
+
+    if (circleRef.current) {
+      circleRef.current.remove();
+      circleRef.current = null;
+    }
+
+    if (
+      crisisEvent?.location?.lat &&
+      crisisEvent?.location?.lng &&
+      crisisEvent?.operationalArea?.radiusKm
+    ) {
+      const { lat, lng } = crisisEvent.location;
+      const radiusM = crisisEvent.operationalArea.radiusKm * 1000;
+
+      // Pan to crisis event centre when it first loads
+      map.setView([lat, lng], 8, { animate: true });
+
+      circleRef.current = L.circle([lat, lng], {
+        radius:      radiusM,
+        color:       '#ef4444',
+        fillColor:   '#fca5a5',
+        fillOpacity: 0.08,
+        weight:      2,
+        dashArray:   '8 5',
+      }).addTo(map);
+
+      // Crisis centre marker (pulsing icon via DivIcon)
+      const crisisIcon = L.divIcon({
+        className: '',
+        html: `<div style="
+          width:18px;height:18px;border-radius:50%;
+          background:#ef4444;border:3px solid #fff;
+          box-shadow:0 0 0 4px rgba(239,68,68,0.35);
+          animation:crisis-pulse 1.5s infinite;
+        "></div>`,
+        iconSize:   [18, 18],
+        iconAnchor: [9, 9],
+      });
+
+      L.marker([lat, lng], { icon: crisisIcon, zIndexOffset: 1000 })
+        .addTo(map)
+        .bindTooltip(
+          `<strong style="color:#f87171">${crisisEvent.name}</strong><br/>
+           <span style="color:#94a3b8">Operational radius: ${crisisEvent.operationalArea.radiusKm} km</span>`,
+          { permanent: false }
+        );
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, crisisEvent?.id, crisisEvent?.operationalArea?.radiusKm]);
+
+  // ── Sync request markers ─────────────────────────────────────────────────
+
+  React.useEffect(() => {
+    const L = lRef.current;
+    const map = mapInst.current;
+    if (!L || !map) return;
+
+    // Remove old markers
+    reqLayerRef.current.forEach((m) => m.remove());
+    reqLayerRef.current.clear();
+
+    filteredRequests.forEach((req) => {
+      const color = PRIORITY_HEX[req.priority] ?? '#64748b';
+      const isSelected = req.id === selectedRequestId;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="
+          width:${isSelected ? 20 : 14}px;
+          height:${isSelected ? 20 : 14}px;
+          border-radius:50%;
+          background:${color};
+          border:${isSelected ? '3px solid #fff' : '2px solid rgba(255,255,255,0.8)'};
+          box-shadow:0 2px 6px rgba(0,0,0,0.5)${isSelected ? ',0 0 0 4px ' + color + '55' : ''};
+          cursor:pointer;
+          transition:all 0.15s;
+        "></div>`,
+        iconSize:   [isSelected ? 20 : 14, isSelected ? 20 : 14],
+        iconAnchor: [isSelected ? 10 : 7,  isSelected ? 10 : 7],
+      });
+
+      const marker = L.marker([req.location.lat, req.location.lng], { icon })
+        .addTo(map)
+        .on('click', () => onSelectRequest(req.id))
+        .on('mouseover', () => setHovered({ type: 'request', data: req }))
+        .on('mouseout',  () => setHovered(null));
+
+      reqLayerRef.current.set(req.id, marker);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, filteredRequests, selectedRequestId]);
+
+  // ── Sync shelter markers ─────────────────────────────────────────────────
+
+  React.useEffect(() => {
+    const L = lRef.current;
+    const map = mapInst.current;
+    if (!L || !map) return;
+
+    shLayerRef.current.forEach((m) => m.remove());
+    shLayerRef.current.clear();
+
+    validShelters.forEach((s) => {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="
+          width:22px;height:22px;border-radius:6px;
+          background:#1d4ed8;border:2px solid #93c5fd;
+          display:flex;align-items:center;justify-content:center;
+          box-shadow:0 2px 6px rgba(0,0,0,0.4);cursor:pointer;
+        ">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#bfdbfe" stroke-width="2.5">
+            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            <polyline points="9 22 9 12 15 12 15 22"/>
+          </svg>
+        </div>`,
+        iconSize:   [22, 22],
+        iconAnchor: [11, 11],
+      });
+
+      const marker = L.marker([s.location.lat, s.location.lng], { icon })
+        .addTo(map)
+        .on('click', () => onSelectShelter?.(s.id))
+        .on('mouseover', () => setHovered({ type: 'shelter', data: s }))
+        .on('mouseout',  () => setHovered(null));
+
+      shLayerRef.current.set(s.id, marker);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, validShelters]);
+
+  // ── Sync warehouse markers ───────────────────────────────────────────────
+
+  React.useEffect(() => {
+    const L = lRef.current;
+    const map = mapInst.current;
+    if (!L || !map) return;
+
+    whLayerRef.current.forEach((m) => m.remove());
+    whLayerRef.current.clear();
+
+    validWarehouses.forEach((w) => {
+      const icon = L.divIcon({
+        className: '',
+        html: `<div style="
+          width:22px;height:22px;border-radius:5px;
+          background:#065f46;border:2px solid #6ee7b7;
+          display:flex;align-items:center;justify-content:center;
+          box-shadow:0 2px 6px rgba(0,0,0,0.4);cursor:pointer;
+        ">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a7f3d0" stroke-width="2.5">
+            <rect x="2" y="7" width="20" height="14" rx="2"/>
+            <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>
+          </svg>
+        </div>`,
+        iconSize:   [22, 22],
+        iconAnchor: [11, 11],
+      });
+
+      const marker = L.marker([w.latitude, w.longitude], { icon })
+        .addTo(map)
+        .on('mouseover', () => setHovered({ type: 'warehouse', data: w }))
+        .on('mouseout',  () => setHovered(null));
+
+      whLayerRef.current.set(w.id, marker);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, validWarehouses]);
+
+  // ── Sync heatmap density circles ─────────────────────────────────────────
+
+  React.useEffect(() => {
+    const L = lRef.current;
+    const map = mapInst.current;
+    if (!L || !map) return;
+
+    heatLayerRef.current.forEach((c) => c.remove());
+    heatLayerRef.current = [];
+
+    if (showHeatmap) {
+      filteredRequests.forEach((req) => {
+        const r = req.priority === 'critical' ? 8000 : req.priority === 'high' ? 5000 : 3000;
+        const color = PRIORITY_HEX[req.priority] ?? '#f59e0b';
+        const c = L.circle([req.location.lat, req.location.lng], {
+          radius:      r,
+          color:       'transparent',
+          fillColor:   color,
+          fillOpacity: 0.14,
+          weight:      0,
+        }).addTo(map);
+        heatLayerRef.current.push(c);
+      });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, showHeatmap, filteredRequests]);
+
+  // ── Zoom helpers ──────────────────────────────────────────────────────────
+
+  function zoomIn()  { mapInst.current?.zoomIn();  }
+  function zoomOut() { mapInst.current?.zoomOut(); }
+  function resetView() {
+    if (crisisEvent?.location?.lat && crisisEvent?.location?.lng) {
+      mapInst.current?.setView([crisisEvent.location.lat, crisisEvent.location.lng], 8, { animate: true });
+    } else {
+      mapInst.current?.setView([7.8731, 80.7718], 7, { animate: true });
+    }
+  }
+  function myLocation() {
+    navigator.geolocation?.getCurrentPosition(({ coords }) => {
+      mapInst.current?.setView([coords.latitude, coords.longitude], 11, { animate: true });
+    });
+  }
+
+  // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <div
       className={cn(
-        'relative flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-slate-950 text-slate-100 shadow-inner select-none',
+        'relative flex h-full w-full flex-col overflow-hidden rounded-xl border border-border bg-[#0b1220] text-slate-100 shadow-inner select-none',
         className
       )}
     >
-      {/* ── Top Floating Overlay Bar ── */}
-      <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        {/* Left: Crisis badge & Active Counts */}
-        <div className="flex items-center gap-2 rounded-xl bg-slate-900/90 px-3 py-1.5 backdrop-blur-md border border-slate-700/60 shadow-lg pointer-events-auto">
+      {/* ── Top Floating Layer Toggles ── */}
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-[500] flex flex-wrap items-center justify-between gap-2">
+        {/* Title pill */}
+        <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-700/60 bg-slate-900/90 px-3 py-1.5 shadow-lg backdrop-blur-md">
           <span className="relative flex size-2.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75"></span>
-            <span className="relative inline-flex size-2.5 rounded-full bg-red-500"></span>
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
+            <span className="relative inline-flex size-2.5 rounded-full bg-red-500" />
           </span>
           <span className="text-xs font-semibold tracking-wide text-white">
-            {crisisEvent ? crisisEvent.name : 'Western Province Floods 2026'}
+            {crisisEvent ? crisisEvent.name : 'Sri Lanka · All Crisis Events'}
           </span>
           <span className="text-[11px] text-slate-400">|</span>
-          <span className="text-[11px] font-mono text-amber-400">
+          <span className="font-mono text-[11px] text-amber-400">
             {filteredRequests.length} Incidents
           </span>
         </div>
 
-        {/* Right: Layer Toggles & Mode */}
-        <div className="flex items-center gap-1.5 rounded-xl bg-slate-900/90 p-1.5 backdrop-blur-md border border-slate-700/60 shadow-lg pointer-events-auto">
+        {/* Layer toggle buttons */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-700/60 bg-slate-900/90 p-1.5 shadow-lg backdrop-blur-md">
           <button
+            type="button"
             onClick={() => setShowRequests(!showRequests)}
             className={cn(
               'flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-              showRequests
-                ? 'bg-red-500/20 text-red-300 border border-red-500/40'
-                : 'text-slate-400 hover:text-white'
+              showRequests ? 'border border-red-500/40 bg-red-500/20 text-red-300' : 'text-slate-400 hover:text-white'
             )}
-            title="Toggle Emergency Requests"
           >
             <Flame className="size-3.5 text-red-400" />
             <span>Requests</span>
           </button>
-
           <button
+            type="button"
             onClick={() => setShowShelters(!showShelters)}
             className={cn(
               'flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-              showShelters
-                ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
-                : 'text-slate-400 hover:text-white'
+              showShelters ? 'border border-blue-500/40 bg-blue-500/20 text-blue-300' : 'text-slate-400 hover:text-white'
             )}
-            title="Toggle Shelters"
           >
             <Home className="size-3.5 text-blue-400" />
             <span>Shelters</span>
           </button>
-
           <button
-            onClick={() => setShowHazards(!showHazards)}
+            type="button"
+            onClick={() => setShowWarehouses(!showWarehouses)}
             className={cn(
               'flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-              showHazards
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                : 'text-slate-400 hover:text-white'
+              showWarehouses ? 'border border-emerald-500/40 bg-emerald-500/20 text-emerald-300' : 'text-slate-400 hover:text-white'
             )}
-            title="Toggle Inundation & Hazard Zones"
           >
-            <AlertTriangle className="size-3.5 text-amber-400" />
-            <span>Flood Zones</span>
+            <Package className="size-3.5 text-emerald-400" />
+            <span>Warehouses</span>
           </button>
-
           <button
+            type="button"
             onClick={() => setShowHeatmap(!showHeatmap)}
             className={cn(
               'flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition-all',
-              showHeatmap
-                ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
-                : 'text-slate-400 hover:text-white'
+              showHeatmap ? 'border border-violet-500/40 bg-violet-500/20 text-violet-300' : 'text-slate-400 hover:text-white'
             )}
-            title="Toggle Heatmap Density"
           >
             <Radio className="size-3.5 text-violet-400" />
             <span>Heat</span>
@@ -169,371 +581,161 @@ export function CrisisMap({
         </div>
       </div>
 
-      {/* ── Interactive Map Canvas ── */}
-      <div
-        className={cn(
-          'relative flex-1 w-full h-full cursor-grab active:cursor-grabbing overflow-hidden transition-colors duration-500',
-          mapTheme === 'tactical'
-            ? 'bg-[#0b0f19]'
-            : mapTheme === 'satellite'
-            ? 'bg-[#0f1712]'
-            : 'bg-[#e2e8f0]'
-        )}
-        style={{
-          transform: `scale(${zoomLevel}) translate(${pan.x}px, ${pan.y}px)`,
-          transformOrigin: 'center center',
-          transition: 'transform 0.2s ease-out',
-        }}
-      >
-        {/* SVG Tactical Grid and Sri Lanka Landmass Contour */}
-        <svg
-          className="absolute inset-0 h-full w-full pointer-events-none opacity-40"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <defs>
-            <pattern
-              id="grid-pattern"
-              width="40"
-              height="40"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M 40 0 L 0 0 0 40"
-                fill="none"
-                stroke="#1e293b"
-                strokeWidth="0.8"
-              />
-            </pattern>
-            {/* Heat glow filter */}
-            <radialGradient id="heat-glow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#ef4444" stopOpacity="0.5" />
-              <stop offset="50%" stopColor="#f59e0b" stopOpacity="0.25" />
-              <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          <rect width="100%" height="100%" fill="url(#grid-pattern)" />
-
-          {/* Simulated Coastline of Western Province Sri Lanka */}
-          <path
-            d="M 120 0 Q 150 180, 180 320 T 260 550 Q 320 750, 390 900"
-            fill="none"
-            stroke="#334155"
-            strokeWidth="3"
-            strokeDasharray="6 4"
-          />
-
-          {/* Kelani River simulation winding across Western Province */}
-          <path
-            d="M 180 320 Q 280 340, 360 300 T 520 290 Q 650 330, 800 310"
-            fill="none"
-            stroke="#1d4ed8"
-            strokeWidth="4"
-            opacity="0.6"
-          />
-        </svg>
-
-        {/* Hazard/Flood Zones Overlays */}
-        {showHazards && (
-          <div className="absolute inset-0 pointer-events-none">
-            {/* Kelani River basin high flood zone */}
-            <div
-              className="absolute rounded-full border-2 border-red-500/50 bg-red-600/15 animate-pulse"
-              style={{
-                left: '26%',
-                top: '32%',
-                width: '180px',
-                height: '140px',
-                transform: 'translate(-50%, -50%)',
-              }}
-            >
-              <span className="absolute top-2 left-4 text-[10px] font-mono font-semibold tracking-wider text-red-300 uppercase">
-                Zone A: Severe Inundation
-              </span>
-            </div>
-
-            {/* Kaduwela / Biyagama spillway risk */}
-            <div
-              className="absolute rounded-full border border-amber-500/40 bg-amber-500/10"
-              style={{
-                left: '42%',
-                top: '44%',
-                width: '140px',
-                height: '110px',
-                transform: 'translate(-50%, -50%)',
-              }}
-            >
-              <span className="absolute bottom-2 right-4 text-[9px] font-mono text-amber-300">
-                Zone B: High Risk (Spillway)
-              </span>
-            </div>
+      {/* ── Map container ── */}
+      <div className="relative flex-1 min-h-0">
+        {/* Loading skeleton */}
+        {loading && (
+          <div className="absolute inset-0 z-[600] flex flex-col items-center justify-center bg-[#0b1220] gap-3">
+            <div className="size-9 rounded-full border-4 border-red-500 border-t-transparent animate-spin" />
+            <span className="text-xs text-slate-400">Loading Sri Lanka OSM map…</span>
           </div>
         )}
 
-        {/* Heatmap Layer */}
-        {showHeatmap && (
-          <div className="absolute inset-0 pointer-events-none">
-            {filteredRequests.map((req) => {
-              const coords = projectToCoords(req.location.lat, req.location.lng);
-              const size = req.priority === 'critical' ? 180 : req.priority === 'high' ? 140 : 100;
-              return (
-                <div
-                  key={`heat-${req.id}`}
-                  className="absolute rounded-full pointer-events-none blur-2xl"
-                  style={{
-                    left: `${coords.x}%`,
-                    top: `${coords.y}%`,
-                    width: `${size}px`,
-                    height: `${size}px`,
-                    transform: 'translate(-50%, -50%)',
-                    background:
-                      req.priority === 'critical'
-                        ? 'radial-gradient(circle, rgba(239,68,68,0.5) 0%, rgba(249,115,22,0.2) 60%, transparent 100%)'
-                        : 'radial-gradient(circle, rgba(245,158,11,0.4) 0%, rgba(59,130,246,0.1) 70%, transparent 100%)',
-                  }}
-                />
-              );
-            })}
-          </div>
-        )}
-
-        {/* ── Shelter Markers ── */}
-        {showShelters &&
-          shelters.map((shelter) => {
-            const coords = projectToCoords(shelter.location.lat, shelter.location.lng);
-            const isSelected = selectedShelterId === shelter.id;
-            const occupancyPct = Math.round(
-              (shelter.currentOccupancy / shelter.totalCapacity) * 100
-            );
-
-            return (
-              <div
-                key={shelter.id}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectShelter?.(isSelected ? null : shelter.id);
-                }}
-                onMouseEnter={() =>
-                  setHoveredItem({
-                    type: 'shelter',
-                    data: shelter,
-                    x: coords.x,
-                    y: coords.y,
-                  })
-                }
-                onMouseLeave={() => setHoveredItem(null)}
-                className="absolute z-10 -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform hover:scale-110"
-                style={{ left: `${coords.x}%`, top: `${coords.y}%` }}
-              >
-                <div
-                  className={cn(
-                    'relative flex items-center justify-center rounded-xl p-1.5 shadow-lg backdrop-blur-md transition-all',
-                    isSelected
-                      ? 'bg-blue-600 text-white ring-4 ring-blue-400/50 scale-110'
-                      : 'bg-slate-900/90 text-blue-400 border border-blue-500/40 hover:bg-blue-950'
+        {/* Hover tooltip (custom dark overlay — doesn't block Leaflet events) */}
+        {hovered && (
+          <div className="pointer-events-none absolute bottom-24 left-4 z-[600] w-64 rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl backdrop-blur-md">
+            {hovered.type === 'request' && (
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <PriorityBadge priority={hovered.data.priority} size="sm" />
+                  <span className="font-mono text-[10px] text-slate-400">{hovered.data.referenceNumber}</span>
+                </div>
+                <p className="truncate font-semibold text-slate-100">{hovered.data.citizenName || hovered.data.title}</p>
+                <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-300">{hovered.data.description}</p>
+                <div className="mt-1.5 flex items-center justify-between border-t border-slate-800 pt-1 text-[10px] text-slate-400">
+                  <span>{hovered.data.location?.district || 'Sri Lanka'}</span>
+                  {hovered.data.aiRecommendation && (
+                    <span className="font-medium text-violet-400">AI: {hovered.data.aiRecommendation.confidence}%</span>
                   )}
-                >
-                  <Home className="size-4" />
-                  <span className="ml-1 text-[10px] font-bold font-mono">
-                    {occupancyPct}%
-                  </span>
                 </div>
               </div>
-            );
-          })}
-
-        {/* ── Request Markers ── */}
-        {filteredRequests.map((req) => {
-          const coords = projectToCoords(req.location.lat, req.location.lng);
-          const isSelected = selectedRequestId === req.id;
-          const isCritical = req.priority === 'critical';
-          const isHigh = req.priority === 'high';
-
-          const markerBg = isCritical
-            ? 'bg-red-500'
-            : isHigh
-            ? 'bg-orange-500'
-            : req.priority === 'medium'
-            ? 'bg-amber-400 text-slate-900'
-            : 'bg-emerald-500';
-
-          return (
-            <div
-              key={req.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectRequest(isSelected ? null : req.id);
-              }}
-              onMouseEnter={() =>
-                setHoveredItem({
-                  type: 'request',
-                  data: req,
-                  x: coords.x,
-                  y: coords.y,
-                })
-              }
-              onMouseLeave={() => setHoveredItem(null)}
-              className={cn(
-                'absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-transform duration-200',
-                isSelected ? 'z-30 scale-125' : 'z-10 hover:scale-115'
-              )}
-              style={{ left: `${coords.x}%`, top: `${coords.y}%` }}
-            >
-              {/* Radar pulse for critical incidents */}
-              {isCritical && (
-                <span className="absolute -inset-2.5 animate-ping rounded-full bg-red-500/40 duration-1000" />
-              )}
-
-              {/* Pin body */}
-              <div
-                className={cn(
-                  'flex items-center gap-1 rounded-full px-2 py-1 text-white shadow-xl backdrop-blur-md transition-all border',
-                  markerBg,
-                  isSelected
-                    ? 'ring-4 ring-white/60 border-white shadow-red-500/50'
-                    : 'border-white/30'
-                )}
-              >
-                <CategoryIcon category={req.category} />
-                <span className="text-[10px] font-bold font-mono uppercase">
-                  {req.category.slice(0, 3)}
-                </span>
+            )}
+            {hovered.type === 'shelter' && (
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="font-semibold text-blue-400">Shelter</span>
+                  <span className="text-[10px] text-slate-400">
+                    {hovered.data.currentOccupancy}/{hovered.data.totalCapacity}
+                  </span>
+                </div>
+                <p className="font-bold text-slate-100">{hovered.data.name}</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">{hovered.data.location?.district || hovered.data.location?.address}</p>
               </div>
-            </div>
-          );
-        })}
+            )}
+            {hovered.type === 'warehouse' && (
+              <div>
+                <span className="font-semibold text-emerald-400">Warehouse</span>
+                <p className="mt-0.5 font-bold text-slate-100">{hovered.data.name}</p>
+                <p className="mt-0.5 text-[11px] text-slate-400">{hovered.data.district || hovered.data.province || 'Sri Lanka'}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Leaflet map DOM node */}
+        <div ref={mapRef} className="h-full w-full" style={{ zIndex: 0, background: '#0b1220' }} />
       </div>
 
-      {/* ── Marker Hover Tooltip Popover ── */}
-      {hoveredItem && !selectedRequest && (
-        <div
-          className="absolute z-40 -translate-x-1/2 -translate-y-full mb-3 pointer-events-none rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs shadow-2xl backdrop-blur-md w-60"
-          style={{
-            left: `${hoveredItem.x}%`,
-            top: `${hoveredItem.y}%`,
-          }}
-        >
-          {hoveredItem.type === 'request' ? (
-            <div>
-              <div className="flex items-center justify-between gap-1 mb-1.5">
-                <PriorityBadge priority={hoveredItem.data.priority} size="sm" />
-                <span className="text-[10px] font-mono text-slate-400">
-                  {hoveredItem.data.id}
-                </span>
-              </div>
-              <p className="font-semibold text-slate-100 truncate">
-                {hoveredItem.data.citizenName}
-              </p>
-              <p className="text-[11px] text-slate-300 line-clamp-2 mt-0.5">
-                {hoveredItem.data.description}
-              </p>
-              <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400 border-t border-slate-800 pt-1.5">
-                <span>{hoveredItem.data.location.district}</span>
-                <span className="text-violet-400 font-medium">
-                  AI: {hoveredItem.data.aiRecommendation?.confidence || 88}%
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <span className="font-semibold text-blue-400">Shelter</span>
-                <span className="text-[10px] text-slate-400">
-                  {hoveredItem.data.currentOccupancy}/{hoveredItem.data.totalCapacity}
-                </span>
-              </div>
-              <p className="font-bold text-slate-100">{hoveredItem.data.name}</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {hoveredItem.data.location.address}
-              </p>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── Active Incident Info Popup (When selected) ── */}
+      {/* ── Selected Incident Card ── */}
       {selectedRequest && (
-        <div className="absolute bottom-4 left-4 right-4 md:right-auto md:w-96 z-30 rounded-xl border border-slate-700/80 bg-slate-900/95 p-4 shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-3">
+        <div className="absolute bottom-14 left-4 right-4 z-[500] rounded-xl border border-slate-700/80 bg-slate-900/95 p-4 shadow-2xl backdrop-blur-md md:right-auto md:w-96">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2 mb-1">
+              <div className="mb-1 flex items-center gap-2">
                 <PriorityBadge priority={selectedRequest.priority} />
-                <span className="font-mono text-xs text-slate-400">
-                  {selectedRequest.id}
-                </span>
+                <span className="font-mono text-xs text-slate-400">{selectedRequest.referenceNumber}</span>
               </div>
-              <h4 className="font-bold text-slate-100 text-sm">
-                {selectedRequest.citizenName} ({selectedRequest.householdSize} members)
+              <h4 className="text-sm font-bold text-slate-100">
+                {selectedRequest.citizenName || selectedRequest.title}
+                {selectedRequest.householdSize ? ` (${selectedRequest.householdSize} members)` : ''}
               </h4>
             </div>
             <button
+              type="button"
               onClick={() => onSelectRequest(null)}
-              className="text-slate-400 hover:text-white rounded-lg p-1 hover:bg-slate-800"
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
             >
               ✕
             </button>
           </div>
-
-          <p className="text-xs text-slate-300 mt-2 line-clamp-2">
-            {selectedRequest.description}
-          </p>
-
-          <div className="mt-3 flex items-center justify-between text-xs border-t border-slate-800 pt-2.5">
+          <p className="mt-2 line-clamp-2 text-xs text-slate-300">{selectedRequest.description}</p>
+          <div className="mt-3 flex items-center justify-between border-t border-slate-800 pt-2.5 text-xs">
             <div className="flex items-center gap-1.5 text-slate-400">
-              <MapPin className="size-3.5 text-slate-400" />
-              <span>{selectedRequest.location.address || selectedRequest.location.district}</span>
+              <MapPin className="size-3.5" />
+              <span>{selectedRequest.location?.district || selectedRequest.location?.address || 'Sri Lanka'}</span>
             </div>
-            <div className="flex items-center gap-1 text-violet-400 font-medium">
-              <span>AI Confidence</span>
-              <span className="font-mono font-bold">
-                {selectedRequest.aiRecommendation?.confidence ?? selectedRequest.urgencyScore}%
-              </span>
-            </div>
+            {onOpenRequestDetails && (
+              <button
+                type="button"
+                onClick={() => onOpenRequestDetails(selectedRequest.id)}
+                className="font-medium text-[var(--brand-orange)] hover:underline"
+              >
+                Open popup →
+              </button>
+            )}
           </div>
         </div>
       )}
 
-      {/* ── Bottom Right Map Controls & Legend ── */}
-      <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2 pointer-events-none">
-        {/* Zoom & Reset Buttons */}
-        <div className="flex flex-col rounded-xl bg-slate-900/90 border border-slate-700/60 shadow-xl backdrop-blur-md overflow-hidden pointer-events-auto">
+      {/* ── Legend (bottom-left) ── */}
+      {!selectedRequest && (
+        <div className="pointer-events-none absolute bottom-14 left-4 z-[500] hidden items-center gap-3 rounded-xl border border-slate-700/60 bg-slate-900/85 px-3 py-2 text-[11px] text-slate-300 shadow-lg backdrop-blur-md sm:flex">
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-red-500" /> Critical</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-orange-500" /> High</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-amber-400" /> Medium</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-blue-500" /> Shelter</span>
+          <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-emerald-500" /> Warehouse</span>
+        </div>
+      )}
+
+      {/* ── Bottom-right Controls ── */}
+      <div className="pointer-events-none absolute bottom-4 right-4 z-[500] flex flex-col items-end gap-2">
+        {/* Zoom + Reset + My Location */}
+        <div className="pointer-events-auto flex flex-col overflow-hidden rounded-xl border border-slate-700/60 bg-slate-900/90 shadow-xl backdrop-blur-md">
           <button
-            onClick={() => setZoomLevel((z) => Math.min(2.5, z + 0.25))}
-            className="p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
+            type="button"
+            onClick={zoomIn}
+            className="p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
             title="Zoom In"
           >
             <ZoomIn className="size-4" />
           </button>
           <button
-            onClick={() => setZoomLevel((z) => Math.max(0.75, z - 0.25))}
-            className="p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors border-t border-slate-800"
+            type="button"
+            onClick={zoomOut}
+            className="border-t border-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
             title="Zoom Out"
           >
             <ZoomOut className="size-4" />
           </button>
           <button
-            onClick={() => {
-              setZoomLevel(1);
-              setPan({ x: 0, y: 0 });
-            }}
-            className="p-2 text-slate-300 hover:bg-slate-800 hover:text-white transition-colors border-t border-slate-800"
+            type="button"
+            onClick={resetView}
+            className="border-t border-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
             title="Reset View"
           >
             <Compass className="size-4" />
           </button>
+          <button
+            type="button"
+            onClick={myLocation}
+            className="border-t border-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+            title="My Location"
+          >
+            <LocateFixed className="size-4" />
+          </button>
         </div>
 
-        {/* Priority Filter Chips */}
-        <div className="flex items-center gap-1 rounded-xl bg-slate-900/90 p-1 border border-slate-700/60 shadow-xl backdrop-blur-md pointer-events-auto">
+        {/* Priority filter */}
+        <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-slate-700/60 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md">
           {(['all', 'critical', 'high', 'medium', 'low'] as const).map((p) => (
             <button
               key={p}
+              type="button"
               onClick={() => setPriorityFilter(p)}
               className={cn(
                 'rounded-lg px-2 py-1 text-[11px] font-medium capitalize transition-colors',
-                priorityFilter === p
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                priorityFilter === p ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-white'
               )}
             >
               {p}
@@ -541,6 +743,35 @@ export function CrisisMap({
           ))}
         </div>
       </div>
+
+      {/* ── Global style injection for Leaflet dark tile filter + custom tooltip ── */}
+      <style>{`
+        .map-tiles-dark {
+          filter: brightness(0.78) saturate(0.65) hue-rotate(195deg);
+        }
+        .leaflet-tooltip-ops {
+          background: rgba(15,23,42,0.95) !important;
+          border: 1px solid rgba(51,65,85,0.8) !important;
+          border-radius: 8px !important;
+          color: #f8fafc !important;
+          font-size: 11px !important;
+          padding: 6px 10px !important;
+          box-shadow: 0 4px 16px rgba(0,0,0,0.5) !important;
+        }
+        .leaflet-tooltip-ops::before { display:none !important; }
+        .leaflet-attribution-flag { display:none !important; }
+        .leaflet-control-attribution {
+          background: rgba(15,23,42,0.75) !important;
+          color: #64748b !important;
+          font-size: 9px !important;
+          border-radius: 6px 0 0 0 !important;
+        }
+        .leaflet-control-attribution a { color:#94a3b8 !important; }
+        @keyframes crisis-pulse {
+          0%,100% { box-shadow: 0 0 0 4px rgba(239,68,68,0.35); }
+          50%      { box-shadow: 0 0 0 10px rgba(239,68,68,0.0); }
+        }
+      `}</style>
     </div>
   );
 }

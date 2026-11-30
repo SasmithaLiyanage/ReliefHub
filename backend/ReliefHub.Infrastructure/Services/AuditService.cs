@@ -19,4 +19,26 @@ public class AuditService : IAuditService
         });
         await _db.SaveChangesAsync(ct);
     }
+
+    public Task RecordAsync(Guid? actorId, string? actorName, string? actorRole, string action,
+                            string entityType, string? entityId, string? details,
+                            string? originalValue = null, string? newValue = null,
+                            bool isAiRelated = false, string? ip = null, CancellationToken ct = default)
+    {
+        _db.AuditEvents.Add(new AuditEvent
+        {
+            ActorUserId = actorId,
+            ActorName = actorName,
+            ActorRole = actorRole,
+            Action = action,
+            EntityType = entityType,
+            EntityId = entityId,
+            Details = details,
+            OriginalValue = originalValue,
+            NewValue = newValue,
+            IsAiRelated = isAiRelated,
+            IpAddress = ip
+        });
+        return Task.CompletedTask;
+    }
 }

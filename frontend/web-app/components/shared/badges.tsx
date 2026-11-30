@@ -38,16 +38,16 @@ export function PriorityBadge({ priority, size = 'default' }: { priority: Priori
 // ─── Status Badge ──────────────────────────────────────────
 
 const statusConfig: Record<RequestStatus, { label: string; color: string; icon: typeof Clock }> = {
-  submitted: { label: 'Submitted', color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400', icon: Clock },
-  under_review: { label: 'Under Review', color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400', icon: Eye },
-  verified: { label: 'Verified', color: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400', icon: ShieldCheck },
-  approved: { label: 'Approved', color: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400', icon: ThumbsUp },
-  allocated: { label: 'Allocated', color: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400', icon: Package },
-  dispatched: { label: 'Dispatched', color: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400', icon: Truck },
-  delivered: { label: 'Delivered', color: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400', icon: PackageCheck },
-  closed: { label: 'Closed', color: 'bg-gray-100 text-gray-600 dark:bg-gray-900/30 dark:text-gray-400', icon: CheckCircle },
-  rejected: { label: 'Rejected', color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400', icon: X },
-  escalated: { label: 'Escalated', color: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400', icon: ArrowUpRight },
+  submitted: { label: 'Submitted', color: 'bg-[color-mix(in_srgb,var(--navy)_10%,var(--card))] text-[var(--navy)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--navy)_18%,transparent)]', icon: Clock },
+  under_review: { label: 'Under Review', color: 'bg-[color-mix(in_srgb,var(--priority-medium)_18%,var(--card))] text-[color-mix(in_srgb,var(--priority-medium)_48%,black)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--priority-medium)_30%,transparent)] dark:bg-[color-mix(in_srgb,var(--priority-medium)_20%,transparent)] dark:text-[color-mix(in_srgb,var(--priority-medium)_45%,white)]', icon: Eye },
+  verified: { label: 'Verified', color: 'bg-[var(--ai-surface)] text-[var(--ai-foreground)] ring-1 ring-inset ring-[var(--ai-border)]', icon: ShieldCheck },
+  approved: { label: 'Approved', color: 'bg-[color-mix(in_srgb,var(--priority-low)_14%,var(--card))] text-[color-mix(in_srgb,var(--priority-low)_62%,black)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--priority-low)_28%,transparent)] dark:bg-[color-mix(in_srgb,var(--priority-low)_20%,transparent)] dark:text-[color-mix(in_srgb,var(--priority-low)_45%,white)]', icon: ThumbsUp },
+  allocated: { label: 'Allocated', color: 'bg-[var(--ai-surface)] text-[var(--ai-foreground)] ring-1 ring-inset ring-[var(--ai-border)]', icon: Package },
+  dispatched: { label: 'Dispatched', color: 'bg-[color-mix(in_srgb,var(--priority-high)_12%,var(--card))] text-[color-mix(in_srgb,var(--priority-high)_72%,black)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--priority-high)_28%,transparent)] dark:bg-[color-mix(in_srgb,var(--priority-high)_20%,transparent)] dark:text-[color-mix(in_srgb,var(--priority-high)_50%,white)]', icon: Truck },
+  delivered: { label: 'Delivered', color: 'bg-[color-mix(in_srgb,var(--priority-low)_14%,var(--card))] text-[color-mix(in_srgb,var(--priority-low)_62%,black)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--priority-low)_28%,transparent)] dark:bg-[color-mix(in_srgb,var(--priority-low)_20%,transparent)] dark:text-[color-mix(in_srgb,var(--priority-low)_45%,white)]', icon: PackageCheck },
+  closed: { label: 'Closed', color: 'bg-[color-mix(in_srgb,var(--priority-resolved)_16%,var(--card))] text-foreground ring-1 ring-inset ring-border', icon: CheckCircle },
+  rejected: { label: 'Rejected', color: 'bg-[color-mix(in_srgb,var(--priority-critical)_12%,var(--card))] text-[color-mix(in_srgb,var(--priority-critical)_82%,black)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--priority-critical)_26%,transparent)] dark:bg-[color-mix(in_srgb,var(--priority-critical)_20%,transparent)] dark:text-[color-mix(in_srgb,var(--priority-critical)_45%,white)]', icon: X },
+  escalated: { label: 'Escalated', color: 'bg-[color-mix(in_srgb,var(--priority-critical)_12%,var(--card))] text-[color-mix(in_srgb,var(--priority-critical)_82%,black)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--priority-critical)_26%,transparent)] dark:bg-[color-mix(in_srgb,var(--priority-critical)_20%,transparent)] dark:text-[color-mix(in_srgb,var(--priority-critical)_45%,white)]', icon: ArrowUpRight },
 };
 
 export function StatusBadge({ status, size = 'default' }: { status: RequestStatus; size?: 'sm' | 'default' }) {
@@ -103,7 +103,7 @@ export function CategoryIcon({ category, showLabel = false }: { category: Reques
 export function AiSuggestedBadge({ className }: { className?: string }) {
   return (
     <span className={cn(
-      'inline-flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-medium text-violet-700 dark:bg-violet-900/30 dark:text-violet-400',
+      'inline-flex items-center gap-1 rounded-full bg-[var(--ai-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--ai-foreground)] ring-1 ring-inset ring-[var(--ai-border)]',
       className
     )}>
       <svg className="size-3" viewBox="0 0 16 16" fill="currentColor">
